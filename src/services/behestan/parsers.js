@@ -5,6 +5,15 @@
 import { simplifyRoomName } from '../../utils/roomUtils.js';
 import { estimateCurrentBehestanTermId } from '../calendarHelper.js';
 import { getUniversityLmsUrl } from './session.js';
+export {
+  parseProgramSignatureL4,
+  parseRuleScopeC7,
+  parseReport284Curriculum,
+  parseReport107Rules,
+  parseReport107Targets,
+  normalizeRelType107,
+  parseSingle107ControlText,
+} from './sharedReportParsers.js';
 
 export function parseBehestanXmlGrid(xmlStr) {
   if (!xmlStr || typeof xmlStr !== 'string') return [];
@@ -929,93 +938,4 @@ export function parseF1814CurriculumStats(data) {
   };
 }
 
-/**
- * گزارش ۲۸۴ بهستان — «چارت درسی و وضعیت پیشرفت دانشجو» (مخصوص همان دانشجو و رشته‌اش)
- * هر ردیف = یک جدول HTML در C1: یا سرفصل (حداقل/حداکثر درس و واحد) یا یک درس
- * L1=معدل، L2=واحد گذرانده، L3=کل واحدهای مصوب دوره
- * کاملاً مستقل از رشته — هیچ دیتای هاردکد ندارد.
- */
-export function parseReport284Curriculum(outpar) {
-  const bmT = String(outpar?.BMt || '');
-  if (!bmT || bmT.indexOf('<row') === -1) return null;
-  const rows = parseBehestanXmlGrid(bmT);
-  if (!rows.length) return null;
-
-  const num = (v) => {
-    if (v === null || v === undefined) return null;
-    const s = String(v).trim();
-    // اگر بازه‌ای مانند 140-145، 140/145 یا 140 الی 145 بود، عدد اولیه بازه را بردار
-    const rangeM = s.match(/(\d+(?:\.\d+)?)\s*(?:-|–|—|\/|تا|الی)\s*(\d+(?:\.\d+)?)/);
-    if (rangeM) {
-      const n1 = parseFloat(rangeM[1]);
-      if (Number.isFinite(n1)) return n1;
-    }
-    const n = parseFloat(s.replace(/[^\d.]/g, ''));
-    return Number.isFinite(n) ? n : null;
-  };
-
-  const first = rows[0];
-  let totalReq = num(first?.L3);
-  if (totalReq && totalReq > 200) {
-    const saneM = String(totalReq).match(/^(1[3-5]\d)/);
-    if (saneM) totalReq = Number(saneM[1]);
-    else totalReq = 140;
-  }
-
-  const result = {
-    studentId: cleanHtml(first.B1 || ''),
-    fullName: cleanHtml(first.B2 || ''),
-    advisor: cleanHtml(first.B4 || ''),
-    gpa: num(first.L1),
-    passedUnits: num(first.L2),
-    totalUnitsRequired: totalReq,
-    categories: [],
-    fetchedAt: Date.now(),
-  };
-
-  let cur = null;
-  for (const row of rows) {
-    const html = row.C1 || '';
-    if (!html) continue;
-    const cells = [...html.matchAll(/<TD\b[^>]*>([\s\S]*?)<\/TD>/gi)].map((m) => cleanHtml(m[1]));
-    if (!cells.length) continue;
-
-    // سرفصل: «<عنوان> حداقل درس n حداکثر درس n تعداد درس گذرانده از برنامه n حداقل واحد n حداکثر واحد n تعداد واحد گذرانده از برنامه n»
-    if (cells[1] && /حداقل\s*درس/.test(cells[1])) {
-      cur = {
-        title: cells[0],
-        minCourses: num(cells[2]),
-        maxCourses: num(cells[4]),
-        passedCourses: num(cells[6]),
-        minUnits: num(cells[8]),
-        maxUnits: num(cells[10]),
-        passedUnits: num(cells[12]),
-        isOutside: /خارج\s*از\s*برنامه/.test(cells[0]),
-        courses: [],
-      };
-      result.categories.push(cur);
-      continue;
-    }
-
-    // درس: [کد، نام، واحد، نوع(مصوب|معادل|گذرانده|''), کد معادل، نام معادل، واحد گذرانده، ترم، وضعیت، نوع درس]
-    const code = (cells[0] || '').match(/\d{5,}/)?.[0];
-    if (!code || !cur) continue;
-    const kind = cells[3] || '';
-    const status = cells[8] || '';
-    cur.courses.push({
-      code,
-      name: normalizeCourseName(cleanHtml(cells[1] || '')),
-      units: num(cells[2]) ?? 0,
-      kind,
-      equivCode: (cells[4] || '').match(/\d{5,}/)?.[0] || null,
-      equivName: normalizeCourseName(cleanHtml(cells[5] || '')),
-      takenUnits: num(cells[6]),
-      termId: /^\d{4}$/.test(cells[7] || '') ? cells[7] : null,
-      status,
-      isPassed: /قبول|گذرانده/.test(status) || (!!kind && /مصوب|معادل|گذرانده/.test(kind) && !!cells[7]),
-      type: cells[9] || cur.title,
-    });
-  }
-
-  return result.categories.length ? result : null;
-}
+// گزارش‌های ۲۸۴ و ۱۰۷ از sharedReportParsers.js بازصادر شده‌اند.

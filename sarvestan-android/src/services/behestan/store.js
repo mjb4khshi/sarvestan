@@ -4,9 +4,18 @@
  */
 import devDataset from '../../data/devDatasetLoader.js';
 import devCurriculumReport from '../../data/devCurriculumLoader.js';
-import { saveManualSession } from './session.js';
+import { saveManualSession, getSelectedUniversity } from './session.js';
 import { isProjectCourse, isInternshipCourse } from './parsers.js';
+import {
+  mergeReport107IndexState,
+  computeStaleOrMissingFaculties107,
+} from './sharedReportParsers.js';
 import { estimateCurrentBehestanTermId } from '../calendarHelper.js';
+import {
+  REPORT_107_INDEX_KEY,
+  QR_RESOLVED_RULES_KEY,
+  CURRICULUM_OVERRIDES_KEY,
+} from '../../constants/storageKeys.js';
 
 const KEYS = {
   PROFILE: 'sarvestan_live_profile',
@@ -19,6 +28,9 @@ const KEYS = {
   ANNOUNCEMENTS: 'sarvestan_live_announcements',
   CURRICULUM: 'sarvestan_live_curriculum_stats',
   CURRICULUM_REPORT: 'sarvestan_live_curriculum_report',
+  REPORT_107_INDEX: REPORT_107_INDEX_KEY,
+  QR_RESOLVED_RULES: QR_RESOLVED_RULES_KEY,
+  CURRICULUM_OVERRIDES: CURRICULUM_OVERRIDES_KEY,
   SYNC_META: 'sarvestan_live_sync_meta',
   LOCAL_NOTES: 'sarvestan_local_notes',
   REG77: 'sarvestan_live_reg77',
@@ -201,6 +213,9 @@ function buildCacheFromStorage() {
     announcements: read(KEYS.ANNOUNCEMENTS, []),
     curriculumStats: read(KEYS.CURRICULUM, null),
     curriculumReport: read(KEYS.CURRICULUM_REPORT, null),
+    report107Index: read(KEYS.REPORT_107_INDEX, null),
+    qrResolvedRules: read(KEYS.QR_RESOLVED_RULES, null),
+    curriculumOverrides: read(KEYS.CURRICULUM_OVERRIDES, null),
     syncMeta: read(KEYS.SYNC_META, { lastSyncAt: null, sources: [], status: 'idle' }),
     localNotes: read(KEYS.LOCAL_NOTES, []),
     reg77: read(KEYS.REG77, null),
@@ -304,10 +319,43 @@ export function updatePart(partial) {
   if (partial.announcements) persist(KEYS.ANNOUNCEMENTS, cache.announcements);
   if (partial.curriculumStats) persist(KEYS.CURRICULUM, cache.curriculumStats);
   if (partial.curriculumReport) persist(KEYS.CURRICULUM_REPORT, cache.curriculumReport);
+  if (partial.report107Index !== undefined) {
+    if (cache.report107Index) persist(KEYS.REPORT_107_INDEX, cache.report107Index);
+    else { try { localStorage.removeItem(KEYS.REPORT_107_INDEX); } catch {} }
+  }
+  if (partial.qrResolvedRules !== undefined) {
+    if (cache.qrResolvedRules) persist(KEYS.QR_RESOLVED_RULES, cache.qrResolvedRules);
+    else { try { localStorage.removeItem(KEYS.QR_RESOLVED_RULES); } catch {} }
+  }
+  if (partial.curriculumOverrides !== undefined) {
+    if (cache.curriculumOverrides) persist(KEYS.CURRICULUM_OVERRIDES, cache.curriculumOverrides);
+    else { try { localStorage.removeItem(KEYS.CURRICULUM_OVERRIDES); } catch {} }
+  }
   if (partial.syncMeta) persist(KEYS.SYNC_META, cache.syncMeta);
   if (partial.localNotes) persist(KEYS.LOCAL_NOTES, cache.localNotes);
   if (partial.reg77) persist(KEYS.REG77, cache.reg77);
   notify();
+}
+
+export function mergeReport107Faculties(facultiesMap, universityId = null) {
+  const resolvedUni = universityId || getSelectedUniversity() || 'kntu';
+  const nextIndex = mergeReport107IndexState(cache.report107Index, facultiesMap, resolvedUni);
+  if (nextIndex && nextIndex !== cache.report107Index) {
+    updatePart({ report107Index: nextIndex });
+  }
+  return cache.report107Index;
+}
+
+export function getStaleOrMissingFaculties107(
+  requiredCodes = [],
+  { universityId = null, ttlMs = 7 * 24 * 60 * 60 * 1000, force = false } = {},
+) {
+  const resolvedUni = universityId || getSelectedUniversity() || 'kntu';
+  return computeStaleOrMissingFaculties107(cache.report107Index, requiredCodes, {
+    universityId: resolvedUni,
+    ttlMs,
+    force,
+  });
 }
 
 export function normalizeCourseCode(code) {
@@ -1463,6 +1511,9 @@ export function clearLiveData() {
     announcements: [],
     curriculumStats: null,
     curriculumReport: null,
+    report107Index: null,
+    qrResolvedRules: null,
+    curriculumOverrides: null,
     syncMeta: { lastSyncAt: null, sources: [], status: 'idle' },
     localNotes: [],
     reg77: null,
@@ -1491,6 +1542,8 @@ export function loadDevDataset() {
     finance: devDataset.finance,
     curriculumStats: devDataset.curriculumStats,
     curriculumReport: devCurriculumReport,
+    report107Index: devDataset.report107Index ?? null,
+    qrResolvedRules: devDataset.resolvedRulesSnapshot ?? null,
     syncMeta: {
       lastSyncAt: Date.now(),
       sources: ['dataset'],
@@ -1661,6 +1714,9 @@ export function loadSnapshotData(data) {
     exams: data.exams || cache.exams,
     finance: data.finance || cache.finance,
     transcripts: data.transcripts || cache.transcripts,
+    curriculumReport: data.curriculumReport ?? cache.curriculumReport,
+    report107Index: data.report107Index ?? cache.report107Index,
+    qrResolvedRules: data.resolvedRulesSnapshot ?? cache.qrResolvedRules,
     syncMeta: {
       status: 'live',
       lastSyncAt: Date.now(),

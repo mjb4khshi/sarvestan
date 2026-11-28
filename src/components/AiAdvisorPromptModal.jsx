@@ -329,11 +329,36 @@ ${hidePrivacyInfo ? '- هویت: دانشجو (نام و شماره دانشجو
     try {
       const openTasks = (getStudyTasks() || []).filter((t) => t && t.status !== 'done').slice(0, 10);
       const snap = getSnapshot();
-      const curState = buildCurriculumState(snap?.curriculumReport, snap?.courses || [], snap?.profile || {});
-      if (openTasks.length > 0 || curState?.totalUnits > 0) {
+      const curState = buildCurriculumState(
+        snap?.courses || [],
+        snap?.profile || {},
+        snap?.curriculumStats,
+        snap?.curriculumReport,
+        {
+          report107Index: snap?.report107Index,
+          qrResolvedRules: snap?.qrResolvedRules,
+          reg77: snap?.reg77,
+          schedule: snap?.schedule,
+          curriculumOverrides: snap?.curriculumOverrides,
+        },
+      );
+      if (openTasks.length > 0 || curState?.totalCredits > 0) {
         p += `\n---\n\n### ۶. وضعیت تکالیف پلنر و پیشرفت چارت\n`;
-        if (curState?.totalUnits > 0) {
-          p += `- وضعیت چارت: ${toFaDigits(curState.passedUnits || 0)} واحد گذرانده‌شده از ${toFaDigits(curState.totalUnits)} واحد (باقیمانده: ${toFaDigits(Math.max(0, (curState.totalUnits || 0) - (curState.passedUnits || 0)))} واحد)\n`;
+        if (curState?.totalCredits > 0) {
+          const remUnits = Math.max(0, (curState.totalCredits || 0) - (curState.passedCredits || 0));
+          p += `- وضعیت چارت: ${toFaDigits(curState.passedCredits || 0)} واحد گذرانده‌شده از ${toFaDigits(curState.totalCredits)} واحد (باقیمانده: ${toFaDigits(remUnits)} واحد)\n`;
+          if (curState.availableCount > 0) {
+            const availSample = [
+              ...(curState.eligibilityBuckets?.available || []),
+              ...(curState.eligibilityBuckets?.availableWithCoreq || []),
+            ]
+              .slice(0, 6)
+              .map((c) => c.name)
+              .filter(Boolean);
+            if (availSample.length) {
+              p += `- دروس مجاز قابل اخذ بعدی: ${availSample.join('، ')}\n`;
+            }
+          }
         }
         if (openTasks.length > 0) {
           p += `- کارهای باز برنامه‌ریزی (${toFaDigits(openTasks.length)} مورد اخیر):\n`;

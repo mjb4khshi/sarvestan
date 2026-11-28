@@ -515,8 +515,44 @@ function handleInterceptedData(dataType, payload) {
       break;
     }
     case 'reg77': {
+      saveStorage('sarvestan_live_reg77', payload);
+      forwardToOverlay('SARVESTAN_DATA_UPDATE', { dataType: 'reg77', payload });
       if (payload && payload.courses) {
         enrichScheduleFromCourses(payload.courses);
+      }
+      break;
+    }
+    case 'curriculum_report': {
+      saveStorage('sarvestan_live_curriculum_report', payload);
+      forwardToOverlay('SARVESTAN_DATA_UPDATE', { dataType: 'curriculumReport', payload });
+      console.log('[Sarvestan] curriculum report (284) saved');
+      break;
+    }
+    case 'report107_faculty': {
+      const uniId = payload?.universityId || getUniversityContext()?.id || 'kntu';
+      const incomingFacs = payload?.faculties || {};
+      const prevIdx = readStorage('sarvestan_live_report107_index', null);
+      const base =
+        prevIdx && prevIdx.schemaVersion === 1 && prevIdx.universityId === uniId
+          ? prevIdx
+          : { schemaVersion: 1, universityId: uniId, faculties: {} };
+      const nextFaculties = { ...(base.faculties || {}) };
+      let updated = false;
+      for (const [fc, bucket] of Object.entries(incomingFacs)) {
+        if (!fc || !bucket || typeof bucket !== 'object') continue;
+        nextFaculties[fc] = {
+          ...bucket,
+          fetchedAt: Number(bucket.fetchedAt) || Date.now(),
+          courses: bucket.courses || {},
+          courseCount: Object.keys(bucket.courses || {}).length,
+        };
+        updated = true;
+      }
+      if (updated) {
+        const nextIdx = { schemaVersion: 1, universityId: uniId, faculties: nextFaculties };
+        saveStorage('sarvestan_live_report107_index', nextIdx);
+        forwardToOverlay('SARVESTAN_DATA_UPDATE', { dataType: 'report107Index', payload: nextIdx });
+        console.log('[Sarvestan] report 107 faculties merged:', Object.keys(incomingFacs).join(', '));
       }
       break;
     }
@@ -616,6 +652,14 @@ function forwardAllCachedDataToOverlay(session) {
   if (wf) forwardToOverlay('SARVESTAN_DATA_UPDATE', { dataType: 'workflows', payload: wf });
   const stats = readStorage('sarvestan_live_curriculum_stats', null);
   if (stats) forwardToOverlay('SARVESTAN_DATA_UPDATE', { dataType: 'curriculumStats', payload: stats });
+  const rep284 = readStorage('sarvestan_live_curriculum_report', null);
+  if (rep284) forwardToOverlay('SARVESTAN_DATA_UPDATE', { dataType: 'curriculumReport', payload: rep284 });
+  const rep107 = readStorage('sarvestan_live_report107_index', null);
+  if (rep107) forwardToOverlay('SARVESTAN_DATA_UPDATE', { dataType: 'report107Index', payload: rep107 });
+  const r77 = readStorage('sarvestan_live_reg77', null);
+  if (r77) forwardToOverlay('SARVESTAN_DATA_UPDATE', { dataType: 'reg77', payload: r77 });
+  const curOv = readStorage('sarvestan_curriculum_overrides', null);
+  if (curOv) forwardToOverlay('SARVESTAN_DATA_UPDATE', { dataType: 'curriculumOverrides', payload: curOv });
 }
 
 function toggleSarvestanOverlay() {
@@ -960,6 +1004,19 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
       try {
         window.postMessage({ action: 'SARVESTAN_REFRESH_SCHEDULE', reason: 'ui' }, '*');
         sendResponse({ status: 'REFRESH_SCHEDULE' });
+      } catch (e) {
+        sendResponse({ status: 'ERROR' });
+      }
+      return true;
+    }
+    if (msg.action === 'SARVESTAN_FETCH_REPORT_107') {
+      try {
+        window.postMessage({
+          action: 'SARVESTAN_FETCH_REPORT_107',
+          facultyCodes: Array.isArray(msg.facultyCodes) ? msg.facultyCodes : [],
+          force: Boolean(msg.force),
+        }, '*');
+        sendResponse({ status: 'FETCH_107_QUEUED' });
       } catch (e) {
         sendResponse({ status: 'ERROR' });
       }

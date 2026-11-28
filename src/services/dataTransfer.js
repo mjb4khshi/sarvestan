@@ -10,10 +10,15 @@ import {
   BACKUP_STORAGE_KEYS,
   LIVE_DATA_KEYS,
   CUSTOM_SCHEDULE_KEYS,
-} from '../constants/storageKeys';
+  REPORT_107_INDEX_KEY,
+  QR_RESOLVED_RULES_KEY,
+  CURRICULUM_OVERRIDES_KEY,
+} from '../constants/storageKeys.js';
 import { applyAnimationLevel, getAnimationLevel } from './animationSettings';
 import { requestWidgetSync } from './androidWidget';
 import { rearmIfEnabled } from './classAlarms';
+import { buildResolvedRulesSnapshot } from './curriculum/index.js';
+import { adaptBehestan2ToCanonical } from './adapter/behestan2CurriculumAdapter.js';
 
 const STORAGE_KEYS = BACKUP_STORAGE_KEYS;
 
@@ -83,6 +88,43 @@ export function exportSnapshotBundle({ shrinkPhoto = false } = {}) {
     if (Array.isArray(bundle.data.sarvestan_live_courses)) {
       bundle.data.sarvestan_live_courses = shrinkCoursesForQr(bundle.data.sarvestan_live_courses);
     }
+
+    // استراتژی دولایه QR برای قوانین ۱۰۷:
+    // لایه ۱: حذف کش کامل دانشکده‌ها (sarvestan_live_report107_index)
+    // لایه ۲: تزریق اسنپ‌شات فوق‌فشرده قوانین حل‌شده (sarvestan_qr_resolved_rules)
+    try {
+      const rep284 = bundle.data.sarvestan_live_curriculum_report;
+      const raw107 = bundle.data[REPORT_107_INDEX_KEY];
+      if (rep284 && raw107) {
+        const uniId =
+          raw107.universityId ||
+          bundle.data.sarvestan_selected_university ||
+          bundle.data.sarvestan_live_profile?.university ||
+          'kntu';
+        const canon = adaptBehestan2ToCanonical({
+          curriculumReport: rep284,
+          report107Index: raw107,
+          profile: bundle.data.sarvestan_live_profile || {},
+          universityId: uniId,
+        });
+        const snap = buildResolvedRulesSnapshot({
+          blueprint: canon.blueprint,
+          catalog: canon.catalog,
+          profile: bundle.data.sarvestan_live_profile || {},
+        });
+        if (snap) {
+          bundle.data[QR_RESOLVED_RULES_KEY] = snap;
+        }
+      } else {
+        const existingQrRaw = localStorage.getItem(QR_RESOLVED_RULES_KEY);
+        if (existingQrRaw) {
+          try {
+            bundle.data[QR_RESOLVED_RULES_KEY] = JSON.parse(existingQrRaw);
+          } catch {}
+        }
+      }
+    } catch {}
+    delete bundle.data[REPORT_107_INDEX_KEY];
   }
 
   return bundle;
@@ -343,6 +385,9 @@ export async function applyBundleToStorage(bundle) {
   const bundleHasLiveData = LIVE_DATA_KEYS.some((k) => data[k] !== undefined);
   if (bundleHasLiveData) {
     LIVE_DATA_KEYS.forEach((k) => keysToClear.add(k));
+    if (data[QR_RESOLVED_RULES_KEY] === undefined) {
+      keysToClear.add(QR_RESOLVED_RULES_KEY);
+    }
   }
   const removedKeys = [];
   for (const k of keysToClear) {
@@ -462,4 +507,167 @@ export async function downloadJsonBundle(bundle) {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   }, 1000);
+}
+
+/**
+ * بی‌نام‌سازی کامل گزارش ۲۸۴ برای تولید قالب قابل اشتراک‌گذاری رشته (بدون نام، شماره دانشجویی، معدل یا نمره)
+ */
+export function sanitizeCurriculumReportAnonymous(report284) {
+  if (!report284 || !Array.isArray(report284.categories) || report284.categories.length === 0) {
+    return null;
+  }
+  return {
+    schemaVersion: 2,
+    studentId: '',
+    fullName: '',
+    advisor: '',
+    gpa: null,
+    passedUnits: 0,
+    totalUnitsRequired: Number(report284.totalUnitsRequired) || 0,
+    programSignature: report284.programSignature || null,
+    officialEquivalences: Array.isArray(report284.officialEquivalences)
+      ? report284.officialEquivalences.map((eq) => ({
+          courseCode: eq.courseCode,
+          courseName: eq.courseName,
+          equivCode: eq.equivCode,
+          equivName: eq.equivName,
+          categoryTitle: eq.categoryTitle,
+        }))
+      : [],
+    categories: report284.categories.map((cat) => ({
+      title: cat.title,
+      minCourses: Number(cat.minCourses) || 0,
+      maxCourses: Number(cat.maxCourses) || Number(cat.minCourses) || 0,
+      passedCourses: 0,
+      minUnits: Number(cat.minUnits) || 0,
+      maxUnits: Number(cat.maxUnits) || Number(cat.minUnits) || 0,
+      passedUnits: 0,
+      isOutside: Boolean(cat.isOutside),
+      isElectivePoolOnly: Boolean(cat.isElectivePoolOnly),
+      courses: (cat.courses || []).map((c) => ({
+        code: c.code,
+        name: c.name,
+        units: Number(c.units) || 0,
+        kind: c.equivCode ? 'معادل' : '',
+        isEquivalent: Boolean(c.equivCode),
+        equivCode: c.equivCode || null,
+        equivName: c.equivName || '',
+        takenUnits: null,
+        termId: null,
+        status: '',
+        isPassed: false,
+        type: c.type || cat.title,
+      })),
+    })),
+    isAnonymousTemplate: true,
+    fetchedAt: Date.now(),
+  };
+}
+
+/**
+ * خروجی قالب بی‌نام چارت رشته (ساختار ۲۸۴ بدون نمره/سوابق + قوانین حل‌شده ۱۰۷)
+ */
+export function exportAnonymousCurriculumTemplate(sourceData = null) {
+  const readLocalJson = (key) => {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const rep284 = sourceData?.curriculumReport ?? readLocalJson('sarvestan_live_curriculum_report');
+  const anon284 = sanitizeCurriculumReportAnonymous(rep284);
+  if (!anon284) {
+    throw new Error('ساختار چارت (گزارش ۲۸۴) برای ساخت قالب موجود نیست.');
+  }
+
+  const raw107 = sourceData?.report107Index ?? readLocalJson(REPORT_107_INDEX_KEY);
+  const existingQr = sourceData?.qrResolvedRules ?? readLocalJson(QR_RESOLVED_RULES_KEY);
+  const uniId =
+    sourceData?.universityId ||
+    raw107?.universityId ||
+    readLocalJson('sarvestan_selected_university') ||
+    'kntu';
+
+  let resolvedSnapshot = null;
+  if (raw107?.faculties) {
+    const canon = adaptBehestan2ToCanonical({
+      curriculumReport: anon284,
+      report107Index: raw107,
+      universityId: uniId,
+    });
+    resolvedSnapshot = buildResolvedRulesSnapshot({
+      blueprint: canon.blueprint,
+      catalog: canon.catalog,
+    });
+  } else if (existingQr && existingQr.v === 1) {
+    resolvedSnapshot = { ...existingQr };
+  }
+
+  return {
+    type: 'sarvestan_curriculum_template',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    universityId: uniId,
+    programSignature: anon284.programSignature || null,
+    totalUnitsRequired: anon284.totalUnitsRequired,
+    blueprint284: anon284,
+    resolvedRulesSnapshot: resolvedSnapshot,
+  };
+}
+
+/**
+ * ایمپورت قالب بی‌نام چارت رشته برای کاربران وب بدون نیاز به اکستنشن (بدون دستکاری کارنامه یا تیک‌های دستی قبلی)
+ */
+export async function importAnonymousCurriculumTemplate(
+  template,
+  { preserveManualOverrides = true } = {},
+) {
+  if (!template || template.type !== 'sarvestan_curriculum_template') {
+    throw new Error('فایل قالب چارت معتبر نیست.');
+  }
+  const cleanBlueprint = sanitizeCurriculumReportAnonymous(template.blueprint284);
+  if (!cleanBlueprint) {
+    throw new Error('ساختار سرفصل‌های قالب چارت خالی یا نامعتبر است.');
+  }
+
+  try {
+    localStorage.setItem('sarvestan_live_curriculum_report', JSON.stringify(cleanBlueprint));
+    if (template.resolvedRulesSnapshot && template.resolvedRulesSnapshot.v === 1) {
+      localStorage.setItem(QR_RESOLVED_RULES_KEY, JSON.stringify(template.resolvedRulesSnapshot));
+    }
+    if (!preserveManualOverrides) {
+      localStorage.removeItem(CURRICULUM_OVERRIDES_KEY);
+    }
+  } catch (e) {
+    throw new Error(`خطا در ذخیره قالب چارت: ${e?.message || e}`);
+  }
+
+  if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+    try {
+      const toSet = { sarvestan_live_curriculum_report: cleanBlueprint };
+      if (template.resolvedRulesSnapshot && template.resolvedRulesSnapshot.v === 1) {
+        toSet[QR_RESOLVED_RULES_KEY] = template.resolvedRulesSnapshot;
+      }
+      await chrome.storage.local.set(toSet);
+      if (!preserveManualOverrides) {
+        await chrome.storage.local.remove([CURRICULUM_OVERRIDES_KEY]);
+      }
+    } catch {}
+  }
+
+  try {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('sarvestan:curriculum-update'));
+      window.dispatchEvent(new CustomEvent('sarvestan_data_restored', { detail: { templateImported: true } }));
+    }
+  } catch {}
+
+  return {
+    ok: true,
+    categoriesCount: cleanBlueprint.categories.length,
+    hasRulesSnapshot: Boolean(template.resolvedRulesSnapshot?.rbc),
+  };
 }

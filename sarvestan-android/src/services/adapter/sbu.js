@@ -42,6 +42,7 @@ export const sbuAdapter = {
   },
   getExams() {
     const exams = getSnapshot().exams || {};
-    return exams['4051'] || exams['4042'] || Object.values(exams).flat();
+    const keys = Object.keys(exams).filter((k) => Array.isArray(exams[k]) && exams[k].length).sort().reverse();
+    return keys.length ? exams[keys[0]] : Object.values(exams).flat();
   },
 };

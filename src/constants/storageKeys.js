@@ -2,6 +2,10 @@
  * منبع حقیقت واحد برای کلیدهای localStorage در سرویس‌های سروستان
  */
 
+export const REPORT_107_INDEX_KEY = 'sarvestan_live_report107_index';
+export const QR_RESOLVED_RULES_KEY = 'sarvestan_qr_resolved_rules';
+export const CURRICULUM_OVERRIDES_KEY = 'sarvestan_curriculum_overrides';
+
 export const LIVE_DATA_KEYS = [
   'sarvestan_live_profile',
   'sarvestan_live_schedule',
@@ -12,6 +16,7 @@ export const LIVE_DATA_KEYS = [
   'sarvestan_live_workflows',
   'sarvestan_live_curriculum_stats',
   'sarvestan_live_curriculum_report',
+  REPORT_107_INDEX_KEY,
   'sarvestan_live_announcements',
   'sarvestan_live_reg77',
   'sarvestan_live_sync_meta',
@@ -26,6 +31,7 @@ export const CUSTOM_SCHEDULE_KEYS = [
   'sarvestan_behestan_deleted_courses',
   'sarvestan_local_notes',
   'sarvestan_manual_equivalences',
+  CURRICULUM_OVERRIDES_KEY,
 ];
 
 export const USER_PREF_KEYS = [

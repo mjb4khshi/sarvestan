@@ -11,8 +11,16 @@ import {
   fetchCurriculumStats,
   fetchViewReport,
   fetchRegistration88,
+  fetchReport107ByFaculty,
 } from './client';
-import { markSyncStatus, getSnapshot, addLocalNote } from './store';
+import {
+  markSyncStatus,
+  getSnapshot,
+  addLocalNote,
+  getStaleOrMissingFaculties107,
+  updatePart,
+} from './store';
+import { extractRequiredFacultyCodes } from '../adapter/behestan2CurriculumAdapter';
 import { detectCurrentTermId, termIdToLabel } from './parsers';
 import { estimateCurrentBehestanTermId, getFallbackTermCandidates } from '../calendarHelper';
 import {
@@ -296,9 +304,6 @@ export async function runFullSync({ force = false } = {}) {
       ...new Set([
         ...knownTerms.filter((t) => t !== currentTerm),
         ...getPrecedingTerms(currentTerm, 5),
-        '4042',
-        '4041',
-        '4032',
       ]),
     ].slice(0, 6);
 
@@ -376,11 +381,28 @@ export async function runFullSync({ force = false } = {}) {
       results.errors.push(`F6524: ${e?.message || e}`);
     }
 
-    try {
-      const r284 = await fetchViewReport('284', null);
-      if (r284?.report) results.curriculum = true;
-    } catch (e) {
-      results.errors.push(`284: ${e?.message || e}`);
+    // گزارش ۲۸۴ با دور زدن خودکار کش قدیمی (نسخه ۱ یا بدون programSignature/L4) و TTL شش‌ساعته
+    const snapBefore284 = getSnapshot();
+    const prev284 = snapBefore284?.curriculumReport;
+    const needs284 =
+      force ||
+      !prev284 ||
+      prev284.schemaVersion !== 2 ||
+      !prev284.programSignature ||
+      Date.now() - (Number(prev284.fetchedAt) || 0) > 6 * 60 * 60 * 1000 ||
+      results.courses > 0;
+
+    let latest284 = prev284;
+    if (needs284) {
+      try {
+        const r284 = await fetchViewReport('284', null);
+        if (r284?.report) {
+          latest284 = r284.report;
+          results.curriculum = true;
+        }
+      } catch (e) {
+        results.errors.push(`284: ${e?.message || e}`);
+      }
     }
 
     try {
@@ -388,6 +410,35 @@ export async function runFullSync({ force = false } = {}) {
       results.curriculum = true;
     } catch (e) {
       results.errors.push(`F1814: ${e?.message || e}`);
+    }
+
+    // واکشی هدفمند گزارش ۱۰۷ فقط برای دانشکده‌های غایب یا منقضی (بدون دانلود کل دانشگاه)
+    try {
+      const snapNow = getSnapshot() || {};
+      const requiredFaculties = extractRequiredFacultyCodes({
+        curriculumReport: latest284 || snapNow.curriculumReport,
+        courses: snapNow.courses || [],
+        reg77: snapNow.reg77 || null,
+        schedule: snapNow.schedule || null,
+        profile: snapNow.profile || {},
+      });
+      const staleFaculties = getStaleOrMissingFaculties107(requiredFaculties, {
+        universityId: getSelectedUniversity(),
+        force,
+      });
+      for (const fc of staleFaculties) {
+        const r107 = await fetchReport107ByFaculty(fc);
+        if (r107?.error) {
+          if (isSessionError(r107.error)) break;
+          console.warn('[sync] report 107 skipped for faculty', fc, r107.error);
+        } else {
+          results.curriculum = true;
+          updatePart({ qrResolvedRules: null });
+        }
+        await delay(150);
+      }
+    } catch (e) {
+      console.warn('[sync] report 107 warning:', e?.message || e);
     }
 
     const anyData = results.courses || results.schedule || results.finance || results.profile;

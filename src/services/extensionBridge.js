@@ -25,6 +25,9 @@ const STORAGE_KEYS = {
   curriculum_stats: 'sarvestan_live_curriculum_stats',
   curriculumReport: 'sarvestan_live_curriculum_report',
   curriculum_report: 'sarvestan_live_curriculum_report',
+  report107Index: 'sarvestan_live_report107_index',
+  report107_index: 'sarvestan_live_report107_index',
+  curriculumOverrides: 'sarvestan_curriculum_overrides',
   reg77: 'sarvestan_live_reg77',
 };
 
@@ -215,6 +218,45 @@ async function runCheckExtensionSync() {
       // خواندن مجدد تمامی داده‌ها از chrome.storage.local
       const synced = await syncFromChromeStorage();
       resolve({ ok: found || synced, tabs: tabs.length, responders, staleTabs });
+    });
+  });
+}
+
+/**
+ * درخواست واکشی هدفمند گزارش ۱۰۷ از تب‌های باز بهستان (فقط دانشکده‌های غایب یا منقضی)
+ */
+export async function requestReport107Sync(facultyCodes = [], { force = false } = {}) {
+  if (typeof chrome === 'undefined' || !chrome.tabs?.query) {
+    return { ok: false, reason: 'no-extension-runtime' };
+  }
+  const codes = [...new Set((facultyCodes || []).map((c) => String(c || '').replace(/[^\d]/g, '').slice(0, 2)).filter((c) => /^\d{2}$/.test(c)))];
+  if (!codes.length && !force) return { ok: true, skipped: true };
+
+  return new Promise((resolve) => {
+    chrome.tabs.query({ url: UNIVERSITY_PATTERNS }, async (tabs) => {
+      if (!tabs || tabs.length === 0) {
+        resolve({ ok: false, error: 'NO_TABS_FOUND' });
+        return;
+      }
+      let dispatched = 0;
+      for (const tab of tabs) {
+        if (!tab.id) continue;
+        await new Promise((resTab) => {
+          try {
+            chrome.tabs.sendMessage(
+              tab.id,
+              { action: 'SARVESTAN_FETCH_REPORT_107', facultyCodes: codes, force },
+              (resp) => {
+                if (!chrome.runtime.lastError && resp?.status) dispatched++;
+                resTab();
+              },
+            );
+          } catch {
+            resTab();
+          }
+        });
+      }
+      resolve({ ok: dispatched > 0, dispatched, facultyCodes: codes });
     });
   });
 }
@@ -432,6 +474,9 @@ export function initExtensionBridge() {
             const json = JSON.stringify(payload);
             if (localStorage.getItem(key) === json) return; // بی‌تغییر — بدون ریرندر
             localStorage.setItem(key, json);
+            if (key === STORAGE_KEYS.report107Index && payload?.faculties && Object.keys(payload.faculties).length) {
+              try { localStorage.removeItem('sarvestan_qr_resolved_rules'); } catch {}
+            }
           }
           notifyStoreChange();
         } catch {}
@@ -565,7 +610,12 @@ export async function getStorageInventory() {
 
   const extraRows = [
     ['sarvestan_live_workflows', 'گردش‌کارها', (v) => (Array.isArray(v) ? `${v.length} مورد` : null)],
-    ['sarvestan_live_curriculum_stats', 'چارت درسی', () => 'دارد'],
+    ['sarvestan_live_curriculum_stats', 'آمار واحدها (F1814)', () => 'دارد'],
+    ['sarvestan_live_curriculum_report', 'چارت رسمی (۲۸۴)', (v) => (v?.categories?.length ? `${v.categories.length} سرفصل` : 'قدیمی')],
+    ['sarvestan_live_report107_index', 'قوانین پیش‌نیاز (۱۰۷)', (v) => {
+      const facs = Object.keys(v?.faculties || {});
+      return facs.length ? `${facs.length} دانشکده (${facs.join('، ')})` : null;
+    }],
     ['sarvestan_live_announcements', 'اطلاعیه‌ها', (v) => (Array.isArray(v) ? `${v.length} مورد` : null)],
     ['sarvestan_live_reg77', 'گزارش ۷۷', () => 'دارد'],
   ];

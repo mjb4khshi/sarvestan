@@ -4,8 +4,18 @@ import tailwindcss from '@tailwindcss/vite'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { syncExtensionParsers } from './scripts/sync-extension-parsers.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+function syncExtensionParsersPlugin() {
+  return {
+    name: 'sync-extension-parsers',
+    buildStart() {
+      syncExtensionParsers()
+    }
+  }
+}
 
 function pwaManifestInjector() {
   return {
@@ -38,6 +48,7 @@ function pwaManifestInjector() {
 export default defineConfig({
   base: './',
   plugins: [
+    syncExtensionParsersPlugin(),
     react(),
     tailwindcss(),
     pwaManifestInjector(),

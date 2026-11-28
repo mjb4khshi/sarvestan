@@ -1,745 +1,704 @@
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Sparkles,
   Check,
   Clock,
   Lock,
-  X,
+  Sparkles,
   Layers,
   Network,
-  GitBranch,
-  Layers3,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
+  Flame,
+  AlertTriangle,
+  Eye,
+  Info,
+  X,
 } from 'lucide-react';
 import { toFaDigits, toPersianCourseName } from '../utils/faDigits';
-import { normName, computeTopologicalStages } from '../services/curriculumEngine';
+import { ELIGIBILITY_STATUS } from '../services/curriculum/canonicalSchema.js';
 
-
-/**
- * گروه‌بندی بر اساس سرفصل‌ها و دسته‌بندی موضوعی
- */
-function computeCategoryGroups(courses) {
-  const order = ['پایه', 'تخصصی', 'مهارتی', 'اختیاری', 'عمومی', 'سایر'];
-  const groups = new Map();
-
-  for (const c of courses) {
-    const cat = c.category || 'دروس تخصصی';
-    let bucket = 'سایر';
-    if (/پایه/i.test(cat)) bucket = 'پایه';
-    else if (/تخصصی/i.test(cat) && !/اختیاری/i.test(cat)) bucket = 'تخصصی';
-    else if (/مهارت|کارگاه|آزمایشگاه/i.test(cat)) bucket = 'مهارتی';
-    else if (/اختیاری/i.test(cat)) bucket = 'اختیاری';
-    else if (/عمومی|معارف/i.test(cat)) bucket = 'عمومی';
-
-    if (!groups.has(bucket)) groups.set(bucket, []);
-    groups.get(bucket).push(c);
-  }
-
-  const titles = {
-    پایه: 'دروس پایه دانشگاهی',
-    تخصصی: 'دروس تخصصی الزامی',
-    مهارتی: 'دروس مهارتی و کارگاهی',
-    اختیاری: 'دروس تخصصی اختیاری',
-    عمومی: 'دروس عمومی و معارف',
-    سایر: 'سایر دروس',
-  };
-
-  return order
-    .filter((k) => groups.has(k) && groups.get(k).length > 0)
-    .map((k) => ({
-      id: `cat_${k}`,
-      title: titles[k] || k,
-      desc: `${toFaDigits(groups.get(k).length)} درس`,
-      courses: groups.get(k),
-    }));
-}
+const STATUS_STYLE = {
+  [ELIGIBILITY_STATUS.PASSED]: {
+    badge: 'پاس',
+    colorVar: 'var(--theme-color-success)',
+    borderClass: 'border-success/45 bg-success/10',
+    pillClass: 'bg-success-soft text-success',
+  },
+  [ELIGIBILITY_STATUS.ENROLLED]: {
+    badge: 'در حال اخذ',
+    colorVar: 'var(--theme-color-accent)',
+    borderClass: 'border-accent/50 bg-accent/10',
+    pillClass: 'bg-accent-soft text-accent',
+  },
+  [ELIGIBILITY_STATUS.AVAILABLE]: {
+    badge: 'قابل اخذ',
+    colorVar: 'var(--theme-color-primary)',
+    borderClass: 'border-primary/50 bg-primary/10',
+    pillClass: 'bg-primary-soft text-primary',
+  },
+  [ELIGIBILITY_STATUS.AVAILABLE_WITH_COREQ]: {
+    badge: 'با هم‌نیاز',
+    colorVar: 'var(--theme-color-info)',
+    borderClass: 'border-info/50 bg-info/10',
+    pillClass: 'bg-base-500/30 text-base-content',
+  },
+  [ELIGIBILITY_STATUS.AVAILABLE_VIA_FAILED_PREREQ]: {
+    badge: 'شرط ردی',
+    colorVar: 'var(--theme-color-warn)',
+    borderClass: 'border-warning/50 bg-warning/10',
+    pillClass: 'bg-base-500/30 text-warning',
+  },
+  [ELIGIBILITY_STATUS.CONFLICTED]: {
+    badge: 'متضاد',
+    colorVar: 'var(--theme-color-danger)',
+    borderClass: 'border-danger/60 bg-danger/10',
+    pillClass: 'bg-base-500/30 text-danger',
+  },
+  [ELIGIBILITY_STATUS.LOCKED]: {
+    badge: 'قفل',
+    colorVar: 'var(--theme-color-neutral)',
+    borderClass: 'border-base-500/35 bg-base-500/15 opacity-80',
+    pillClass: 'bg-base-500/30 text-neutral',
+  },
+};
 
 export default function CurriculumGraphView({
+  graph = null,
+  coursesByCode = {},
   allCourses = [],
   categories = [],
   onSelectCourseDetails,
 }) {
-  const [selectedNodeId, setSelectedNodeId] = useState(null);
-  const [hoveredNodeId, setHoveredNodeId] = useState(null);
-  const [viewFilter, setViewFilter] = useState('all'); // all | current_path | available | locked
-  const [columnMode, setColumnMode] = useState('workflow'); // 'workflow' | 'category'
+  const [columnMode, setColumnMode] = useState('dag'); // 'dag' | 'categories'
+  const [viewFilter, setViewFilter] = useState('all'); // 'all' | 'eligible' | 'critical' | 'locked' | 'conflicted'
+  const [edgeMode, setEdgeMode] = useState('focus'); // 'focus' | 'eligible' | 'all'
+  const [highlightCritical, setHighlightCritical] = useState(true);
+  const [selectedNodeCode, setSelectedNodeCode] = useState(null);
+  const [hoveredNodeCode, setHoveredNodeCode] = useState(null);
+  const [zoom, setZoom] = useState(1);
 
-  const [flowLines, setFlowLines] = useState({ prereqLines: [], unlockLines: [], defaultLines: [] });
-  const containerRef = useRef(null);
+  const scrollViewportRef = useRef(null);
+  const canvasRef = useRef(null);
   const cardRefs = useRef({});
+  const [svgLines, setSvgLines] = useState([]);
+  const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
 
-  // کلید یکتا برای هر درس
-  const getCourseKey = useCallback((c) => c?.code || normName(c?.name || ''), []);
-
-  // مپ سریع تمام دروس
-  const courseMap = useMemo(() => {
+  const resolvedCourseMap = useMemo(() => {
     const map = new Map();
-    for (const c of allCourses) {
-      if (!c) continue;
-      const k = getCourseKey(c);
-      map.set(k, c);
-      map.set(normName(c.name || ''), c);
-      if (c.code) map.set(String(c.code), c);
+    for (const c of allCourses || []) {
+      if (c?.code) map.set(String(c.code), c);
+    }
+    for (const [code, c] of Object.entries(coursesByCode || {})) {
+      if (c && !map.has(code)) map.set(code, c);
     }
     return map;
-  }, [allCourses, getCourseKey]);
+  }, [allCourses, coursesByCode]);
 
-  // شناسه گره فعال (کلیک‌شده یا هاور شده)
-  const activeNodeId = selectedNodeId || hoveredNodeId;
+  const activeCode = selectedNodeCode || hoveredNodeCode;
+  const activeCourse = activeCode ? resolvedCourseMap.get(activeCode) || null : null;
 
-  // درس فعال
-  const activeCourse = useMemo(() => {
-    if (!activeNodeId) return null;
-    return allCourses.find((c) => getCourseKey(c) === activeNodeId) || null;
-  }, [activeNodeId, allCourses, getCourseKey]);
+  const criticalSet = useMemo(
+    () => new Set(graph?.criticalPathCodes || []),
+    [graph?.criticalPathCodes],
+  );
 
-  // ردیابی زنجیره پیش‌نیازها و گشودگی‌ها برای درس فعال
-  const relationData = useMemo(() => {
-    if (!activeCourse) {
-      return { prereqKeys: new Set(), unlockKeys: new Set() };
-    }
-
-    const prereqKeys = new Set();
-    const unlockKeys = new Set();
-
-    // ۱. پیش‌نیازهای مستقیم این درس در داخل چارت
-    for (const p of activeCourse.prerequisites || []) {
-      const pKey = p.code || normName(p.name || '');
-      const matched = courseMap.get(pKey);
-      if (matched) {
-        prereqKeys.add(getCourseKey(matched));
-      }
-    }
-
-    // ۲. دروسی که این درس پیش‌نیاز آن‌هاست (Unlocks)
-    const thisNorm = normName(activeCourse.name || '');
-    const thisCode = activeCourse.code ? String(activeCourse.code) : null;
-
-    for (const c of allCourses) {
-      if (c === activeCourse) continue;
-      const hasThisAsPrereq =
-        (c.prerequisites || []).some((p) => {
-          const pNorm = normName(p.name || '');
-          const pCode = p.code ? String(p.code) : null;
-          return (
-            (thisCode && pCode && thisCode === pCode) ||
-            pNorm === thisNorm ||
-            pNorm.includes(thisNorm) ||
-            thisNorm.includes(pNorm)
-          );
-        }) ||
-        (activeCourse.unlocks || []).some((u) => {
-          const uCode = u.code ? String(u.code) : null;
-          const uNorm = normName(u.name || '');
-          const cCode = c.code ? String(c.code) : null;
-          const cNorm = normName(c.name || '');
-          return (
-            (uCode && cCode && uCode === cCode) ||
-            (uNorm && cNorm && (uNorm === cNorm || cNorm.includes(uNorm) || uNorm.includes(cNorm)))
-          );
-        });
-
-      if (hasThisAsPrereq) {
-        unlockKeys.add(getCourseKey(c));
-      }
-    }
-
-    return { prereqKeys, unlockKeys };
-  }, [activeCourse, allCourses, courseMap, getCourseKey]);
-
-  // ستون‌ها بر اساس حالت انتخابی (ورک‌فلو یا دسته‌بندی موضوعی) بدون هیچ ترم‌بندی مصنوعی
+  // ستون‌های واقعی DAG (بدون سقف ۴ ستون) یا دسته‌بندی‌های سرفصل ۲۸۴
   const columns = useMemo(() => {
-    const rawCols =
-      columnMode === 'workflow'
-        ? computeTopologicalStages(allCourses, courseMap)
-        : computeCategoryGroups(allCourses);
+    const matchesFilter = (c) => {
+      if (!c) return false;
+      const st = c.eligibilityStatus || c.status;
+      if (viewFilter === 'eligible') {
+        return (
+          st === ELIGIBILITY_STATUS.AVAILABLE ||
+          st === ELIGIBILITY_STATUS.AVAILABLE_WITH_COREQ ||
+          st === ELIGIBILITY_STATUS.AVAILABLE_VIA_FAILED_PREREQ
+        );
+      }
+      if (viewFilter === 'critical') return criticalSet.has(c.code);
+      if (viewFilter === 'locked') return st === ELIGIBILITY_STATUS.LOCKED;
+      if (viewFilter === 'conflicted') return st === ELIGIBILITY_STATUS.CONFLICTED;
+      return true;
+    };
 
-    return rawCols.map((col) => {
-      const courses = (col.courses || []).filter((c) => {
-        if (viewFilter === 'available') return c.status === 'available';
-        if (viewFilter === 'locked') return c.status === 'locked';
-        if (viewFilter === 'current_path') return c.status === 'enrolled' || c.status === 'available';
-        return true;
-      });
-      return { ...col, courses };
+    if (columnMode === 'categories' && categories?.length) {
+      return categories
+        .filter((cat) => (cat.courses || []).length > 0)
+        .map((cat, idx) => {
+          const courses = (cat.courses || [])
+            .map((c) => resolvedCourseMap.get(String(c.code)) || c)
+            .filter(matchesFilter);
+          return {
+            id: cat.id || `cat-${idx}`,
+            title: cat.name || cat.title,
+            desc: `${toFaDigits(courses.length)} درس`,
+            courses,
+          };
+        })
+        .filter((col) => col.courses.length > 0);
+    }
+
+    const layers = Array.isArray(graph?.dagLayers) && graph.dagLayers.length ? graph.dagLayers : null;
+    if (layers) {
+      return layers
+        .map((layerCodes, idx) => {
+          const courses = layerCodes
+            .map((code) => resolvedCourseMap.get(String(code)))
+            .filter(Boolean)
+            .filter(matchesFilter);
+          return {
+            id: `layer-${idx}`,
+            title: `لایه ${toFaDigits(idx + 1)}`,
+            desc: idx === 0 ? 'ریشه و بدون پیش‌نیاز' : `عمق پیش‌نیاز ${toFaDigits(idx)}`,
+            courses,
+          };
+        })
+        .filter((col) => col.courses.length > 0);
+    }
+
+    // Fallback ساده در نبود ساختار DAG
+    const allList = [...resolvedCourseMap.values()].filter(matchesFilter);
+    return allList.length
+      ? [{ id: 'layer-0', title: 'فهرست دروس چارت', desc: `${toFaDigits(allList.length)} درس`, courses: allList }]
+      : [];
+  }, [columnMode, categories, graph?.dagLayers, resolvedCourseMap, viewFilter, criticalSet]);
+
+  // مجموعه گره‌های متصل به گره فعال برای برجسته‌سازی
+  const activeConnectedCodes = useMemo(() => {
+    const related = new Set();
+    if (!activeCode) return related;
+    related.add(activeCode);
+    for (const e of graph?.edges || []) {
+      if (e.from === activeCode) related.add(e.to);
+      if (e.to === activeCode) related.add(e.from);
+    }
+    return related;
+  }, [activeCode, graph?.edges]);
+
+  // محاسبه مختصات SVG برای تمام یال‌های انتخاب‌شده (بدون محدودیت ۱۶ یال)
+  const recomputeEdges = useCallback(() => {
+    const canvasEl = canvasRef.current;
+    if (!canvasEl) {
+      setSvgLines([]);
+      return;
+    }
+
+    const canvasRect = canvasEl.getBoundingClientRect();
+    const unscaledW = canvasEl.scrollWidth || canvasEl.offsetWidth || 0;
+    const unscaledH = canvasEl.scrollHeight || canvasEl.offsetHeight || 0;
+    setCanvasSize({ width: unscaledW, height: unscaledH });
+
+    const allEdges = graph?.edges || [];
+    const safeZoom = zoom > 0 ? zoom : 1;
+
+    const visibleEdges = allEdges.filter((e) => {
+      if (!cardRefs.current[e.from] || !cardRefs.current[e.to]) return false;
+      if (activeCode) {
+        return e.from === activeCode || e.to === activeCode;
+      }
+      if (edgeMode === 'all') return true;
+      if (edgeMode === 'eligible') {
+        const toCourse = resolvedCourseMap.get(e.to);
+        const st = toCourse?.eligibilityStatus || toCourse?.status;
+        const isTargetEligible =
+          st === ELIGIBILITY_STATUS.AVAILABLE ||
+          st === ELIGIBILITY_STATUS.AVAILABLE_WITH_COREQ ||
+          st === ELIGIBILITY_STATUS.AVAILABLE_VIA_FAILED_PREREQ ||
+          st === ELIGIBILITY_STATUS.ENROLLED;
+        return isTargetEligible || (highlightCritical && criticalSet.has(e.from) && criticalSet.has(e.to));
+      }
+      // حالت 'focus' بدون گره انتخابی: مسیر بحرانی + یال‌های دروس مجاز برای ترم بعد
+      const isCritEdge = highlightCritical && criticalSet.has(e.from) && criticalSet.has(e.to) && e.kind === 'prereq';
+      const toCourse = resolvedCourseMap.get(e.to);
+      const st = toCourse?.eligibilityStatus || toCourse?.status;
+      const isNextReady =
+        st === ELIGIBILITY_STATUS.AVAILABLE ||
+        st === ELIGIBILITY_STATUS.AVAILABLE_WITH_COREQ ||
+        st === ELIGIBILITY_STATUS.AVAILABLE_VIA_FAILED_PREREQ;
+      return isCritEdge || isNextReady;
     });
-  }, [columnMode, allCourses, courseMap, viewFilter]);
 
-  // محاسبه خطوط جریان بر اساس موقعیت مکانی DOM کارت‌ها درون کانتینر
-  const updateFlowLines = useCallback(() => {
-    if (!containerRef.current) {
-      setFlowLines({ prereqLines: [], unlockLines: [], defaultLines: [] });
-      return;
-    }
+    const computed = [];
+    for (let idx = 0; idx < visibleEdges.length; idx++) {
+      const e = visibleEdges[idx];
+      const fromEl = cardRefs.current[e.from];
+      const toEl = cardRefs.current[e.to];
+      if (!fromEl || !toEl) continue;
 
-    const containerEl = containerRef.current;
-    const containerRect = containerEl.getBoundingClientRect();
+      const r1 = fromEl.getBoundingClientRect();
+      const r2 = toEl.getBoundingClientRect();
 
-    // محاسبه پورت‌های عمودی جهت جلوگیری قطعی از همپوشانی خطوط و فلش‌ها
-    const getPortFraction = (index, total) => {
-      if (total <= 1) return 0.5;
-      if (total === 2) return index === 0 ? 0.35 : 0.65;
-      if (total === 3) return index === 0 ? 0.25 : index === 1 ? 0.5 : 0.75;
-      return 0.2 + (0.6 * index) / (total - 1);
-    };
+      const fromLeft = (r1.left - canvasRect.left) / safeZoom;
+      const fromRight = (r1.right - canvasRect.left) / safeZoom;
+      const fromTop = (r1.top - canvasRect.top) / safeZoom;
+      const fromH = r1.height / safeZoom;
 
-    // تابع ترسیم مسیر Bezier منحنی جریان با انحنای طبیعی و درگاه‌های تفکیک‌شده
-    const makeBezierPath = (sourceRect, targetRect, sourcePort = 0.5, targetPort = 0.5) => {
-      const isSourceRight = sourceRect.left > targetRect.right - 10;
-      const isSourceLeft = sourceRect.right < targetRect.left + 10;
+      const toLeft = (r2.left - canvasRect.left) / safeZoom;
+      const toRight = (r2.right - canvasRect.left) / safeZoom;
+      const toTop = (r2.top - canvasRect.top) / safeZoom;
+      const toH = r2.height / safeZoom;
 
-      let x1, y1, x2, y2;
+      let x1;
+      let y1;
+      let x2;
+      let y2;
+      let pathD;
 
-      if (isSourceRight) {
-        // جریان راست‌به‌چپ (استاندارد RTL فارسی)
-        x1 = sourceRect.left - containerRect.left;
-        y1 = sourceRect.top - containerRect.top + sourceRect.height * sourcePort;
-        x2 = targetRect.right - containerRect.left;
-        y2 = targetRect.top - containerRect.top + targetRect.height * targetPort;
-      } else if (isSourceLeft) {
-        // جریان چپ‌به‌راست (LTR)
-        x1 = sourceRect.right - containerRect.left;
-        y1 = sourceRect.top - containerRect.top + sourceRect.height * sourcePort;
-        x2 = targetRect.left - containerRect.left;
-        y2 = targetRect.top - containerRect.top + targetRect.height * targetPort;
+      if (fromLeft > toRight - 8) {
+        // جریان RTL استاندارد: پیش‌نیاز در ستون راست -> مقصد در ستون چپ
+        x1 = fromLeft;
+        y1 = fromTop + fromH * 0.5;
+        x2 = toRight;
+        y2 = toTop + toH * 0.5;
+        const dx = (x1 - x2) * 0.45;
+        pathD = `M ${x1} ${y1} C ${x1 - dx} ${y1}, ${x2 + dx} ${y2}, ${x2} ${y2}`;
+      } else if (fromRight < toLeft + 8) {
+        x1 = fromRight;
+        y1 = fromTop + fromH * 0.5;
+        x2 = toLeft;
+        y2 = toTop + toH * 0.5;
+        const dx = (x2 - x1) * 0.45;
+        pathD = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
       } else {
-        // در یک ستون یکسان
-        x1 = sourceRect.left - containerRect.left + sourceRect.width * (0.3 + 0.4 * sourcePort);
-        x2 = targetRect.left - containerRect.left + targetRect.width * (0.3 + 0.4 * targetPort);
-        if (sourceRect.top < targetRect.top) {
-          y1 = sourceRect.bottom - containerRect.top;
-          y2 = targetRect.top - containerRect.top;
+        // هم‌ستون (مثلاً هم‌نیازها در یک لایه)
+        x1 = fromLeft + 18;
+        x2 = toLeft + 18;
+        if (fromTop < toTop) {
+          y1 = fromTop + fromH;
+          y2 = toTop;
         } else {
-          y1 = sourceRect.top - containerRect.top;
-          y2 = targetRect.bottom - containerRect.top;
+          y1 = fromTop;
+          y2 = toTop + toH;
         }
-        return `M ${x1} ${y1} C ${x1} ${y1 + (y2 - y1) * 0.4}, ${x2} ${y2 - (y2 - y1) * 0.4}, ${x2} ${y2}`;
+        const curveX = Math.max(8, Math.min(x1, x2) - 22);
+        pathD = `M ${x1} ${y1} C ${curveX} ${y1}, ${curveX} ${y2}, ${x2} ${y2}`;
       }
 
-      // انحنای نرم و بدون شکستگی با امتداد افقی در مبدأ و مقصد
-      const dx = (x2 - x1) * 0.45;
-      return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
-    };
-
-    // اگر گرهی در حالت فعال باشد، فقط جریان شفاف همان گره بدون شلوغی پس‌زمینه نمایش می‌یابد
-    if (activeNodeId) {
-      const activeEl = cardRefs.current[activeNodeId];
-      if (!activeEl) {
-        setFlowLines({ prereqLines: [], unlockLines: [], defaultLines: [] });
-        return;
-      }
-
-      const activeRect = activeEl.getBoundingClientRect();
-
-      // ۱. خطوط از پیش‌نیازها به درس فعال (کهربایی)
-      // مرتب‌سازی بر اساس مختصات Y مبدأ تا هیچ خطی دیگری را قطع نکند
-      const validPrereqs = [];
-      for (const pKey of relationData.prereqKeys) {
-        const pEl = cardRefs.current[pKey];
-        if (pEl) {
-          const pRect = pEl.getBoundingClientRect();
-          validPrereqs.push({
-            key: pKey,
-            rect: pRect,
-            centerY: pRect.top + pRect.height / 2,
-          });
-        }
-      }
-      validPrereqs.sort((a, b) => a.centerY - b.centerY);
-
-      const pLines = validPrereqs.map((pr, idx) => {
-        const targetPort = getPortFraction(idx, validPrereqs.length);
-        return {
-          id: `${pr.key}->${activeNodeId}`,
-          path: makeBezierPath(pr.rect, activeRect, 0.5, targetPort),
-        };
+      const isCrit = highlightCritical && criticalSet.has(e.from) && criticalSet.has(e.to) && e.kind === 'prereq';
+      computed.push({
+        key: `${e.from}->${e.to}:${e.kind}:${idx}`,
+        from: e.from,
+        to: e.to,
+        kind: e.kind,
+        orGroupCount: e.orGroupCount || 1,
+        isCycleBackEdge: Boolean(e.isCycleBackEdge),
+        isCritical: isCrit,
+        pathD,
+        midX: (x1 + x2) / 2,
+        midY: (y1 + y2) / 2,
       });
+    }
 
-      // ۲. خطوط از درس فعال به دروس بازگشایی‌شونده (زمردی)
-      // مرتب‌سازی بر اساس مختصات Y مقصد تا پورت‌های خروجی موازی و منظم خارج شوند
-      const validUnlocks = [];
-      for (const uKey of relationData.unlockKeys) {
-        const uEl = cardRefs.current[uKey];
-        if (uEl) {
-          const uRect = uEl.getBoundingClientRect();
-          validUnlocks.push({
-            key: uKey,
-            rect: uRect,
-            centerY: uRect.top + uRect.height / 2,
-          });
-        }
-      }
-      validUnlocks.sort((a, b) => a.centerY - b.centerY);
+    setSvgLines(computed);
+  }, [graph?.edges, zoom, activeCode, edgeMode, resolvedCourseMap, highlightCritical, criticalSet]);
 
-      const uLines = validUnlocks.map((un, idx) => {
-        const sourcePort = getPortFraction(idx, validUnlocks.length);
-        return {
-          id: `${activeNodeId}->${un.key}`,
-          path: makeBezierPath(activeRect, un.rect, sourcePort, 0.5),
-        };
-      });
+  useEffect(() => {
+    const id = requestAnimationFrame(recomputeEdges);
+    return () => cancelAnimationFrame(id);
+  }, [recomputeEdges, columns, zoom]);
 
-      // در حالت فوکوس، خطوط پس‌زمینه محو می‌شوند تا فقط مسیر مرتبط بدرخشد
-      setFlowLines({ prereqLines: pLines, unlockLines: uLines, defaultLines: [] });
+  useEffect(() => {
+    const onResize = () => recomputeEdges();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [recomputeEdges]);
+
+  const handleFitZoom = () => {
+    const vp = scrollViewportRef.current;
+    const cv = canvasRef.current;
+    if (!vp || !cv || !cv.scrollWidth) {
+      setZoom(1);
       return;
     }
+    const fit = Math.max(0.55, Math.min(1, (vp.clientWidth - 16) / cv.scrollWidth));
+    setZoom(Number(fit.toFixed(2)));
+  };
 
-    // خطوط پیش‌فرض ارتباطی بین دروس چارت (تنها زنجیره‌های تمیز بین مراحل مجاور بدون درهم‌تنیدگی)
-    const defLines = [];
-    const sourceUsage = new Map();
-    const targetUsage = new Map();
-    const pendingConnections = [];
-
-    // ایجاد ارتباط فقط بین مراحل متوالی
-    for (let colIdx = 0; colIdx < columns.length - 1; colIdx++) {
-      const fromCourses = columns[colIdx].courses || [];
-      const toCourses = columns[colIdx + 1]?.courses || [];
-      const fromKeySet = new Set(fromCourses.map((c) => getCourseKey(c)));
-
-      for (const toC of toCourses) {
-        const toKey = getCourseKey(toC);
-        const toEl = cardRefs.current[toKey];
-        if (!toEl) continue;
-
-        // یافتن اولین پیش‌نیاز مستقیم که در مرحله قبل وجود دارد
-        for (const p of toC.prerequisites || []) {
-          const pKey = p.code || normName(p.name || '');
-          const parent = courseMap.get(pKey);
-          if (!parent) continue;
-          const parentKey = getCourseKey(parent);
-          if (!fromKeySet.has(parentKey)) continue;
-
-          const pEl = cardRefs.current[parentKey];
-          if (!pEl) continue;
-
-          pendingConnections.push({
-            fromKey: parentKey,
-            toKey: toKey,
-            fromRect: pEl.getBoundingClientRect(),
-            toRect: toEl.getBoundingClientRect(),
-          });
-
-          sourceUsage.set(parentKey, (sourceUsage.get(parentKey) || 0) + 1);
-          targetUsage.set(toKey, (targetUsage.get(toKey) || 0) + 1);
-          break; // حداکثر ۱ اتصال ورودی تمیز برای هر درس
-        }
-
-        if (pendingConnections.length >= 16) break;
-      }
-      if (pendingConnections.length >= 16) break;
+  const getEdgeVisual = (line) => {
+    if (line.kind === 'conflict') {
+      return { stroke: 'var(--theme-color-danger)', dash: '3 4', width: 2, marker: 'arrow-conflict' };
     }
-
-    const sourceCurrent = new Map();
-    const targetCurrent = new Map();
-
-    for (const conn of pendingConnections) {
-      const srcTotal = sourceUsage.get(conn.fromKey) || 1;
-      const srcIdx = sourceCurrent.get(conn.fromKey) || 0;
-      sourceCurrent.set(conn.fromKey, srcIdx + 1);
-
-      const tgtTotal = targetUsage.get(conn.toKey) || 1;
-      const tgtIdx = targetCurrent.get(conn.toKey) || 0;
-      targetCurrent.set(conn.toKey, tgtIdx + 1);
-
-      const srcPort = getPortFraction(srcIdx, srcTotal);
-      const tgtPort = getPortFraction(tgtIdx, tgtTotal);
-
-      defLines.push({
-        id: `def_${conn.fromKey}->${conn.toKey}`,
-        path: makeBezierPath(conn.fromRect, conn.toRect, srcPort, tgtPort),
-      });
+    if (line.kind === 'coreq_on_fail') {
+      return { stroke: 'var(--theme-color-warn)', dash: '5 4', width: 2, marker: 'arrow-warn' };
     }
-
-    setFlowLines({ prereqLines: [], unlockLines: [], defaultLines: defLines });
-  }, [activeNodeId, relationData, allCourses, courseMap, columns, getCourseKey]);
-
-  // به‌روزرسانی خطوط در تغییر وضعیت و تغییر اندازه صفحه
-  useEffect(() => {
-    updateFlowLines();
-    const timer = setTimeout(updateFlowLines, 60);
-    window.addEventListener('resize', updateFlowLines);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener('resize', updateFlowLines);
-    };
-  }, [updateFlowLines, columns]);
+    if (line.kind === 'coreq') {
+      return { stroke: 'var(--theme-color-info)', dash: '6 4', width: 2, marker: 'arrow-coreq' };
+    }
+    if (line.isCritical) {
+      return { stroke: 'var(--theme-color-accent)', dash: undefined, width: 2.6, marker: 'arrow-critical' };
+    }
+    return { stroke: 'var(--theme-color-primary)', dash: line.isCycleBackEdge ? '2 3' : undefined, width: 1.8, marker: 'arrow-prereq' };
+  };
 
   return (
-    <div className="space-y-3">
-      {/* راهنما و فیلترهای سریع گراف */}
-      <div className="sarv-card p-3 space-y-2.5 border border-base-500/30">
-        <div className="flex items-center justify-between gap-2 flex-wrap text-[11px]">
-          {/* انتخاب حالت چیدمان ستون‌ها (ورک‌فلو یا دسته‌بندی موضوعی) */}
-          <div className="flex items-center gap-1 p-0.5 rounded-xl bg-base-500/25 border border-base-500/30">
+    <div className="space-y-2.5" dir="rtl">
+      {/* نوار کنترل چیدمان، فیلتر وضعیت، زوم و مسیر بحرانی */}
+      <div className="p-2.5 rounded-2xl bg-base-500/15 border border-base-500/30 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* حالت ستون‌بندی */}
+          <div className="flex items-center gap-1 p-0.5 rounded-xl bg-base-500/25">
             <button
               type="button"
-              onClick={() => setColumnMode('workflow')}
-              className={`px-2.5 py-1 rounded-lg font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-                columnMode === 'workflow'
-                  ? 'bg-primary text-primary-content shadow-xs'
-                  : 'text-neutral hover:text-base-content'
+              onClick={() => setColumnMode('dag')}
+              className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition-all ${
+                columnMode === 'dag' ? 'bg-primary text-primary-content shadow-xs' : 'text-neutral hover:text-base-content'
               }`}
             >
-              <GitBranch className="w-3 h-3" />
-              <span>مراحل زنجیره پیش‌نیاز</span>
+              <Network className="w-3 h-3" />
+              <span>لایه DAG ({toFaDigits(graph?.dagLayers?.length || 1)})</span>
             </button>
             <button
               type="button"
-              onClick={() => setColumnMode('category')}
-              className={`px-2.5 py-1 rounded-lg font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-                columnMode === 'category'
-                  ? 'bg-primary text-primary-content shadow-xs'
-                  : 'text-neutral hover:text-base-content'
+              onClick={() => setColumnMode('categories')}
+              className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition-all ${
+                columnMode === 'categories' ? 'bg-primary text-primary-content shadow-xs' : 'text-neutral hover:text-base-content'
               }`}
             >
-              <Layers3 className="w-3 h-3" />
-              <span>دسته‌بندی موضوعی</span>
+              <Layers className="w-3 h-3" />
+              <span>سرفصل‌های ۲۸۴</span>
             </button>
           </div>
 
-          {/* فیلترهای وضعیت دروس */}
-          <div className="flex items-center gap-1 bg-base-500/20 p-1 rounded-xl">
+          {/* کنترل زوم لمسی و دسکتاپ */}
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setHighlightCritical((v) => !v)}
+              className={`px-2 py-1 rounded-lg text-[10.5px] font-bold flex items-center gap-1 cursor-pointer border transition-all ${
+                highlightCritical
+                  ? 'bg-accent-soft text-accent border-accent/40'
+                  : 'bg-base-500/20 text-neutral border-base-500/30'
+              }`}
+            >
+              <Flame className="w-3 h-3" />
+              <span>مسیر بحرانی</span>
+            </button>
+
+            <div className="flex items-center gap-0.5 bg-base-500/25 rounded-xl p-0.5">
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(0.55, Number((z - 0.15).toFixed(2))))}
+                className="w-6 h-6 rounded-lg grid place-items-center text-neutral hover:text-base-content cursor-pointer"
+                title="کوچک‌نمایی"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-[10px] font-mono font-bold px-1 text-base-content">
+                {toFaDigits(Math.round(zoom * 100))}٪
+              </span>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(1.35, Number((z + 0.15).toFixed(2))))}
+                className="w-6 h-6 rounded-lg grid place-items-center text-neutral hover:text-base-content cursor-pointer"
+                title="بزرگ‌نمایی"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleFitZoom}
+                className="px-1.5 h-6 rounded-lg text-[9.5px] font-bold text-neutral hover:text-base-content cursor-pointer flex items-center gap-0.5"
+                title="تنظیم با عرض صفحه"
+              >
+                <Maximize2 className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* ردیف فیلتر وضعیت و حالت یال‌ها */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-base-500/20">
+          <div className="flex gap-1 overflow-x-auto no-scrollbar text-[10px]">
             {[
               { id: 'all', label: 'همه' },
-              { id: 'current_path', label: 'جاری و مجاز' },
-              { id: 'available', label: 'مجاز ⭐' },
-              { id: 'locked', label: 'قفل 🔒' },
-            ].map((btn) => (
+              { id: 'eligible', label: 'قابل اخذ' },
+              { id: 'critical', label: `مسیر بحرانی (${toFaDigits(criticalSet.size)})` },
+              { id: 'locked', label: 'قفل' },
+              { id: 'conflicted', label: 'متضاد' },
+            ].map((f) => (
               <button
-                key={btn.id}
+                key={f.id}
                 type="button"
-                onClick={() => setViewFilter(btn.id)}
-                className={`px-2 py-1 rounded-lg font-bold transition-all cursor-pointer ${
-                  viewFilter === btn.id
-                    ? 'bg-accent text-accent-content shadow-2xs'
-                    : 'text-neutral hover:text-base-content'
+                onClick={() => setViewFilter(f.id)}
+                className={`px-2 py-1 rounded-lg font-bold whitespace-nowrap cursor-pointer transition-all ${
+                  viewFilter === f.id
+                    ? 'bg-accent text-accent-content'
+                    : 'bg-base-500/20 text-neutral hover:text-base-content'
                 }`}
               >
-                {btn.label}
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1 text-[10px]">
+            <Eye className="w-3 h-3 text-neutral" />
+            {[
+              { id: 'focus', label: 'هوشمند' },
+              { id: 'eligible', label: 'مسیر مجاز' },
+              { id: 'all', label: 'همه یال‌ها' },
+            ].map((em) => (
+              <button
+                key={em.id}
+                type="button"
+                onClick={() => setEdgeMode(em.id)}
+                className={`px-2 py-0.5 rounded-lg font-bold cursor-pointer ${
+                  edgeMode === em.id
+                    ? 'bg-primary-soft text-primary border border-primary/35'
+                    : 'bg-base-500/15 text-neutral hover:text-base-content'
+                }`}
+              >
+                {em.label}
               </button>
             ))}
           </div>
         </div>
 
-        {/* نوار راهنما و علائم */}
-        <div className="flex items-center justify-between text-[10px] text-neutral flex-wrap gap-2 pt-1 border-t border-base-500/20">
-          <div className="flex items-center gap-3">
-            <span className="flex items-center gap-1 text-amber-500 font-bold">
-              <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
-              پیش‌نیاز (ورودی)
-            </span>
-            <span className="flex items-center gap-1 text-emerald-500 font-bold">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
-              بازگشایی‌شونده (خروجی)
-            </span>
-          </div>
-          <span className="text-neutral">
-            روی هر درس کلیک کنید تا جریان روابط آن روشن شود
+        {/* راهنمای خط و رنگ */}
+        <div className="flex flex-wrap items-center gap-3 text-[9.5px] text-neutral pt-1 border-t border-base-500/15">
+          <span className="flex items-center gap-1">
+            <span className="w-4 h-0.5 inline-block" style={{ backgroundColor: 'var(--theme-color-primary)' }} />
+            پیش‌نیاز
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="w-4 h-0.5 inline-block" style={{ backgroundColor: 'var(--theme-color-accent)' }} />
+            مسیر بحرانی
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="w-4 border-t-2 border-dashed inline-block" style={{ borderColor: 'var(--theme-color-info)' }} />
+            هم‌نیاز
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="w-4 border-t-2 border-dashed inline-block" style={{ borderColor: 'var(--theme-color-warn)' }} />
+            هم‌نیاز با ردی
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="w-4 border-t-2 border-dotted inline-block" style={{ borderColor: 'var(--theme-color-danger)' }} />
+            متضاد
           </span>
         </div>
-
-        {/* نوار فوکوس روی درس فعال */}
-        <AnimatePresence>
-          {activeCourse && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              className="overflow-hidden pt-2 border-t border-base-500/20"
-            >
-              <div className="p-2.5 rounded-xl bg-base/80 border border-primary/30 flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-2.5 h-2.5 rounded-full bg-primary animate-ping shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-[12px] font-black text-base-content truncate">
-                      {toPersianCourseName(activeCourse.name)}
-                      <span className="text-neutral font-medium mr-1.5">
-                        ({toFaDigits(activeCourse.units)} واحد · {activeCourse.category})
-                      </span>
-                    </p>
-                    <div className="flex items-center gap-2 text-[10px] text-neutral mt-0.5 flex-wrap">
-                      <span className="text-amber-500 font-black flex items-center gap-1">
-                        <span className="w-2 h-2 rounded-full bg-amber-500 inline-block animate-pulse" />
-                        ⬅ {toFaDigits(relationData.prereqKeys.size)} درس پیش‌نیاز
-                      </span>
-                      <span>·</span>
-                      <span className="text-emerald-500 font-black flex items-center gap-1">
-                        <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block animate-pulse" />
-                        ➡ {toFaDigits(relationData.unlockKeys.size)} درس بازگشایی‌شونده
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onSelectCourseDetails(activeCourse)}
-                    className="px-2.5 py-1 rounded-lg bg-primary text-primary-content text-[11px] font-bold shadow-2xs cursor-pointer"
-                  >
-                    مشاهده جزئیات
-                  </button>
-                  {selectedNodeId && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedNodeId(null)}
-                      className="p-1 rounded-lg bg-base-500/25 text-neutral hover:text-base-content cursor-pointer"
-                      title="لغو انتخاب"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
       </div>
 
-      {/* ستون‌های جریان ورک‌فلو با خطوط متصل پیوسته */}
-      <div className="overflow-x-auto pb-4 pt-1 no-scrollbar">
-        <div ref={containerRef} className="relative flex gap-3 min-w-[880px]">
-          {/* لایهٔ خطوط جریان ورک‌فلو با انیمیشن زنده و سرپیکان فلش */}
-          <svg
-            className="absolute inset-0 pointer-events-none w-full h-full overflow-visible z-15"
-            style={{ minHeight: '100%' }}
+      {/* بوم اسکرول‌پذیر لمسی گراف */}
+      <div
+        ref={scrollViewportRef}
+        className="relative overflow-auto rounded-2xl border border-base-500/30 bg-base-500/10 p-3 min-h-[300px] max-h-[54vh] touch-pan-x touch-pan-y"
+        dir="rtl"
+      >
+        {columns.length === 0 ? (
+          <div className="py-12 text-center text-[11.5px] text-neutral">
+            درسی با این فیلتر برای نمایش در گراف یافت نشد.
+          </div>
+        ) : (
+          <div
+            ref={canvasRef}
+            className="relative inline-flex items-start gap-7 min-w-max pb-4"
+            style={{
+              transform: `scale(${zoom})`,
+              transformOrigin: 'top right',
+            }}
           >
-            <defs>
-              <style>{`
-                @keyframes flowDashAnim {
-                  from { stroke-dashoffset: 24; }
-                  to { stroke-dashoffset: 0; }
-                }
-                .flow-line-default {
-                  stroke: var(--color-base-content, #64748b);
-                  stroke-width: 1.5;
-                  stroke-opacity: 0.22;
-                  stroke-dasharray: 4 3;
-                }
-                .flow-line-prereq {
-                  stroke: #f59e0b;
-                  stroke-width: 2.6;
-                  stroke-dasharray: 6 4;
-                  animation: flowDashAnim 0.75s linear infinite;
-                  filter: drop-shadow(0 0 4px rgba(245, 158, 11, 0.6));
-                }
-                .flow-line-unlock {
-                  stroke: #10b981;
-                  stroke-width: 2.6;
-                  stroke-dasharray: 6 4;
-                  animation: flowDashAnim 0.75s linear infinite;
-                  filter: drop-shadow(0 0 4px rgba(16, 185, 129, 0.6));
-                }
-              `}</style>
-
-              <marker
-                id="flow-arrow-default"
-                viewBox="0 0 10 10"
-                refX="8"
-                refY="5"
-                markerWidth="5"
-                markerHeight="5"
-                orient="auto"
-              >
-                <path d="M 0 2 L 7 5 L 0 8 z" fill="currentColor" opacity="0.3" />
-              </marker>
-
-              <marker
-                id="flow-arrow-prereq"
-                viewBox="0 0 10 10"
-                refX="8"
-                refY="5"
-                markerWidth="6"
-                markerHeight="6"
-                orient="auto"
-              >
-                <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#f59e0b" />
-              </marker>
-
-              <marker
-                id="flow-arrow-unlock"
-                viewBox="0 0 10 10"
-                refX="8"
-                refY="5"
-                markerWidth="6"
-                markerHeight="6"
-                orient="auto"
-              >
-                <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#10b981" />
-              </marker>
-            </defs>
-
-            {/* خطوط زمینه پیش‌فرض اتصال بین دروس مرتبط (برای ایجاد حس گرافیک ورک‌فلو) */}
-            {flowLines.defaultLines.map((l) => (
-              <path
-                key={l.id}
-                d={l.path}
-                className="flow-line-default"
-                fill="none"
-                style={{ opacity: activeNodeId ? 0.08 : 0.28 }}
-                markerEnd="url(#flow-arrow-default)"
-              />
-            ))}
-
-            {/* خطوط پیش‌نیاز به کارت فعال */}
-            {flowLines.prereqLines.map((l) => (
-              <path
-                key={l.id}
-                d={l.path}
-                className="flow-line-prereq"
-                fill="none"
-                markerEnd="url(#flow-arrow-prereq)"
-              />
-            ))}
-
-            {/* خطوط از کارت فعال به کارت‌های بازگشایی‌شونده */}
-            {flowLines.unlockLines.map((l) => (
-              <path
-                key={l.id}
-                d={l.path}
-                className="flow-line-unlock"
-                fill="none"
-                markerEnd="url(#flow-arrow-unlock)"
-              />
-            ))}
-          </svg>
-
-          {columns.map((col) => (
-            <div
-              key={col.id}
-              className="flex-1 min-w-[170px] flex flex-col gap-2 p-2.5 rounded-2xl bg-base-500/10 border border-base-500/20 z-10"
+            {/* لایه SVG یال‌ها */}
+            <svg
+              className="pointer-events-none absolute inset-0 z-10 overflow-visible"
+              width={canvasSize.width || '100%'}
+              height={canvasSize.height || '100%'}
             >
-              {/* هدر ستون جریان */}
-              <div className="pb-1.5 border-b border-base-500/25 text-right">
-                <span className="text-[11.5px] font-black text-base-content block">
-                  {col.title}
-                </span>
-                <span className="text-[9.5px] text-neutral block mt-0.5">
-                  {col.desc}
-                </span>
-              </div>
+              <defs>
+                {[
+                  { id: 'arrow-prereq', color: 'var(--theme-color-primary)' },
+                  { id: 'arrow-critical', color: 'var(--theme-color-accent)' },
+                  { id: 'arrow-coreq', color: 'var(--theme-color-info)' },
+                  { id: 'arrow-warn', color: 'var(--theme-color-warn)' },
+                  { id: 'arrow-conflict', color: 'var(--theme-color-danger)' },
+                ].map((m) => (
+                  <marker
+                    key={m.id}
+                    id={m.id}
+                    viewBox="0 0 10 10"
+                    refX="8"
+                    refY="5"
+                    markerWidth="6"
+                    markerHeight="6"
+                    orient="auto-start-reverse"
+                  >
+                    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill={m.color} />
+                  </marker>
+                ))}
+              </defs>
 
-              {/* کارت‌های دروس در این مرحله */}
-              <div className="flex flex-col gap-1.5 flex-1">
-                {col.courses.map((course) => {
-                  const cKey = getCourseKey(course);
-                  const isSelected = selectedNodeId === cKey;
-                  const isActive = activeNodeId === cKey;
-                  const isPrereq = relationData.prereqKeys.has(cKey);
-                  const isUnlock = relationData.unlockKeys.has(cKey);
-
-                  const isDimmed =
-                    activeCourse != null && !isActive && !isPrereq && !isUnlock;
-
-                  return (
-                    <motion.button
-                      key={cKey}
-                      ref={(el) => {
-                        if (el) cardRefs.current[cKey] = el;
-                        else delete cardRefs.current[cKey];
-                      }}
-                      type="button"
-                      onMouseEnter={() => setHoveredNodeId(cKey)}
-                      onMouseLeave={() => setHoveredNodeId(null)}
-                      onClick={() => {
-                        setSelectedNodeId(isSelected ? null : cKey);
-                      }}
-                      whileHover={{ scale: 1.02 }}
-                      whileTap={{ scale: 0.98 }}
-                      className={`relative p-2.5 rounded-xl text-right transition-all flex flex-col justify-between gap-1 border cursor-pointer ${
-                        isActive
-                          ? 'bg-primary/20 border-primary shadow-md ring-2 ring-primary/40 z-20 scale-[1.01]'
-                          : isPrereq
-                          ? 'bg-amber-500/15 border-amber-500 shadow-sm ring-1 ring-amber-500/40 z-20'
-                          : isUnlock
-                          ? 'bg-emerald-500/15 border-emerald-500 shadow-sm ring-1 ring-emerald-500/40 z-20'
-                          : course.status === 'passed'
-                          ? 'bg-success-soft/20 border-success/30 hover:border-success/60'
-                          : course.status === 'enrolled'
-                          ? 'bg-accent-soft/25 border-accent/40 hover:border-accent'
-                          : course.status === 'available'
-                          ? 'bg-warning-soft/30 border-warning/45 hover:border-warning'
-                          : 'bg-base-500/15 border-base-500/25 hover:border-base-500/45'
-                      } ${isDimmed ? 'opacity-35 grayscale-[50%]' : 'opacity-100'}`}
-                    >
-                      {/* نام درس و واحد */}
-                      <div className="flex items-start justify-between gap-1 w-full">
-                        <span className="text-[11.5px] font-black text-base-content line-clamp-2 leading-tight">
-                          {toPersianCourseName(course.name)}
-                        </span>
-                        <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-md bg-base-500/25 text-neutral shrink-0">
-                          {toFaDigits(course.units)} و
-                        </span>
-                      </div>
-
-                      {course.isEquivalent && (
-                        <span className="text-[8.5px] font-bold text-accent bg-accent/15 px-1 py-0.2 rounded-sm w-fit truncate max-w-[120px]">
-                          معادل: {toPersianCourseName(course.equivInfo?.targetName || 'تطبیقی')}
-                        </span>
-                      )}
-
-
-                      {/* نشانگر وضعیت و گشودگی */}
-                      <div className="flex items-center justify-between gap-1 pt-1 border-t border-base-500/15 text-[10px] w-full">
-                        <span
-                          className={`font-bold flex items-center gap-0.5 ${
-                            course.status === 'passed'
-                              ? 'text-success'
-                              : course.status === 'enrolled'
-                              ? 'text-accent'
-                              : course.status === 'available'
-                              ? 'text-warning'
-                              : 'text-neutral'
-                          }`}
+              {svgLines.map((line) => {
+                const vis = getEdgeVisual(line);
+                const dimmed = activeCode && line.from !== activeCode && line.to !== activeCode;
+                return (
+                  <g key={line.key} style={{ opacity: dimmed ? 0.14 : activeCode ? 0.95 : 0.72 }}>
+                    <path
+                      d={line.pathD}
+                      fill="none"
+                      stroke={vis.stroke}
+                      strokeWidth={vis.width}
+                      strokeDasharray={vis.dash}
+                      markerEnd={`url(#${vis.marker})`}
+                    />
+                    {line.orGroupCount > 1 && line.kind === 'prereq' && (
+                      <g transform={`translate(${line.midX}, ${line.midY})`}>
+                        <rect
+                          x="-10"
+                          y="-8"
+                          width="20"
+                          height="16"
+                          rx="6"
+                          fill="var(--theme-color-base)"
+                          stroke={vis.stroke}
+                          strokeWidth="1"
+                        />
+                        <text
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fontSize="8.5"
+                          fontWeight="800"
+                          fill="var(--theme-color-base-content)"
                         >
-                          {course.status === 'passed' && (
-                            <>
-                              <Check className="w-2.5 h-2.5" />
-                              <span>{course.gradeDisplay || 'قبول'}</span>
-                            </>
-                          )}
-                          {course.status === 'enrolled' && (
-                            <>
-                              <Clock className="w-2.5 h-2.5" />
-                              <span>در حال اخذ</span>
-                            </>
-                          )}
-                          {course.status === 'available' && (
-                            <>
-                              <Sparkles className="w-2.5 h-2.5 text-warning" />
-                              <span>مجاز ⭐</span>
-                            </>
-                          )}
-                          {course.status === 'locked' && (
-                            <>
-                              <Lock className="w-2.5 h-2.5" />
-                              <span>قفل</span>
-                            </>
-                          )}
-                        </span>
+                          یا
+                        </text>
+                      </g>
+                    )}
+                  </g>
+                );
+              })}
+            </svg>
 
-                        {/* تعداد دروس وابسته */}
-                        <div className="flex items-center gap-1 text-[9px] text-neutral font-bold">
-                          {course.prerequisites?.length > 0 && (
-                            <span title="تعداد پیش‌نیازها">
-                              ⬅ {toFaDigits(course.prerequisites.length)}
-                            </span>
-                          )}
-                          {course.unlocks?.filter((u) => u.inCurriculum)?.length > 0 && (
-                            <span title="تعداد دروس بازشونده" className="text-emerald-500">
-                              ⚡ {toFaDigits(course.unlocks.filter((u) => u.inCurriculum).length)}
-                            </span>
-                          )}
+            {/* ستون‌های لایه‌ها / سرفصل‌ها */}
+            {columns.map((col) => (
+              <div key={col.id} className="w-[172px] shrink-0 space-y-2 relative z-20">
+                <div className="px-2.5 py-2 rounded-xl bg-base border border-base-500/35 shadow-2xs sticky top-0 z-30">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-black text-base-content truncate">{col.title}</span>
+                    <span className="text-[9.5px] font-bold text-primary shrink-0">
+                      {toFaDigits(col.courses.length)}
+                    </span>
+                  </div>
+                  <p className="text-[9px] text-neutral truncate mt-0.5">{col.desc}</p>
+                </div>
+
+                <div className="space-y-2">
+                  {col.courses.map((c) => {
+                    const code = String(c.code || '');
+                    const st = c.eligibilityStatus || c.status || ELIGIBILITY_STATUS.LOCKED;
+                    const themeSt = STATUS_STYLE[st] || STATUS_STYLE[ELIGIBILITY_STATUS.LOCKED];
+                    const isSelected = selectedNodeCode === code;
+                    const isHovered = hoveredNodeCode === code;
+                    const isCrit = highlightCritical && criticalSet.has(code);
+                    const isDimmed = activeCode && !activeConnectedCodes.has(code);
+
+                    return (
+                      <div
+                        key={code || c.name}
+                        ref={(el) => {
+                          if (el && code) cardRefs.current[code] = el;
+                          else if (!el && code) delete cardRefs.current[code];
+                        }}
+                        onMouseEnter={() => setHoveredNodeCode(code)}
+                        onMouseLeave={() => setHoveredNodeCode(null)}
+                        onClick={() => {
+                          if (selectedNodeCode === code) {
+                            onSelectCourseDetails?.(c);
+                          } else {
+                            setSelectedNodeCode(code);
+                          }
+                        }}
+                        className={`p-2 rounded-xl border transition-all cursor-pointer select-none relative ${
+                          themeSt.borderClass
+                        } ${isSelected || isHovered ? 'ring-2 ring-primary shadow-md scale-[1.02]' : ''} ${
+                          isCrit && !isSelected ? 'ring-1 ring-accent/70' : ''
+                        } ${isDimmed ? 'opacity-30' : ''}`}
+                      >
+                        <div className="flex items-start justify-between gap-1">
+                          <span className="text-[10.5px] font-black text-base-content leading-tight line-clamp-2">
+                            {toPersianCourseName(c.name)}
+                          </span>
+                          <span className="shrink-0 text-[9px] font-bold px-1 py-0.5 rounded bg-base/70 text-base-content">
+                            {toFaDigits(c.units || 0)}
+                          </span>
                         </div>
+
+                        <div className="flex items-center justify-between gap-1 mt-1.5 text-[9px]">
+                          <span className={`px-1.5 py-0.5 rounded-md font-bold ${themeSt.pillClass}`}>
+                            {c.assumedPassed ? 'فرضی' : themeSt.badge}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {isCrit && (
+                              <span
+                                className="px-1 py-0.5 rounded bg-accent-soft text-accent font-bold flex items-center gap-0.5"
+                                title="روی مسیر بحرانی فارغ‌التحصیلی"
+                              >
+                                <Flame className="w-2.5 h-2.5" />
+                              </span>
+                            )}
+                            {st === ELIGIBILITY_STATUS.PASSED && <Check className="w-3 h-3 text-success" />}
+                            {st === ELIGIBILITY_STATUS.ENROLLED && <Clock className="w-3 h-3 text-accent" />}
+                            {st === ELIGIBILITY_STATUS.CONFLICTED && <AlertTriangle className="w-3 h-3 text-danger" />}
+                            {st === ELIGIBILITY_STATUS.LOCKED && <Lock className="w-3 h-3 text-neutral" />}
+                            {(st === ELIGIBILITY_STATUS.AVAILABLE ||
+                              st === ELIGIBILITY_STATUS.AVAILABLE_WITH_COREQ ||
+                              st === ELIGIBILITY_STATUS.AVAILABLE_VIA_FAILED_PREREQ) && (
+                              <Sparkles className="w-3 h-3 text-primary" />
+                            )}
+                          </div>
+                        </div>
+
+                        {c.isManualOverride && (
+                          <span className="mt-1 inline-block text-[8.5px] font-bold text-accent">
+                            ویرایش دستی
+                          </span>
+                        )}
                       </div>
-                    </motion.button>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
+
+      {/* نوار شناور پایین گراف هنگام انتخاب گره برای بازکردن سریع کشوی جزئیات */}
+      {activeCourse && (
+        <div className="p-2.5 rounded-2xl bg-base border border-primary/35 shadow-sm flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[11.5px] font-black text-base-content truncate">
+              {toPersianCourseName(activeCourse.name)}
+              <span className="text-[10px] text-neutral font-normal mr-1.5">
+                ({toFaDigits(activeCourse.code)})
+              </span>
+            </p>
+            <p className="text-[10px] text-neutral truncate mt-0.5">
+              {activeCourse.displayExpression
+                ? `پیش‌نیاز: ${toPersianCourseName(activeCourse.displayExpression)}`
+                : 'بدون پیش‌نیاز در کاتالوگ'}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onSelectCourseDetails?.(activeCourse)}
+              className="px-2.5 py-1.5 rounded-xl bg-primary text-primary-content text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <Info className="w-3.5 h-3.5" />
+              <span>جزئیات و ویرایش</span>
+            </button>
+            {selectedNodeCode && (
+              <button
+                type="button"
+                onClick={() => setSelectedNodeCode(null)}
+                className="w-7 h-7 rounded-xl bg-base-500/25 text-neutral hover:text-base-content grid place-items-center cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

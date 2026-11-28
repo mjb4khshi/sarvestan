@@ -2,7 +2,11 @@
  * نشست بهستان — sid / ticket / studentId
  * مهم‌ترین منبع: کش دستی (applySession)
  */
-import { LIVE_DATA_KEYS, CUSTOM_SCHEDULE_KEYS } from '../../constants/storageKeys';
+import {
+  LIVE_DATA_KEYS,
+  CUSTOM_SCHEDULE_KEYS,
+  QR_RESOLVED_RULES_KEY,
+} from '../../constants/storageKeys.js';
 
 const MANUAL_KEY = 'sarvestan_mobile_session';
 
@@ -62,6 +66,7 @@ export function clearAllLive() {
     const keys = new Set([
       ...LIVE_DATA_KEYS,
       ...CUSTOM_SCHEDULE_KEYS,
+      QR_RESOLVED_RULES_KEY,
       'sarvestan_auth_status',
     ]);
     keys.forEach((k) => localStorage.removeItem(k));

@@ -12,6 +12,7 @@
 import { isExtensionRuntime } from './extensionRuntime';
 import { openBehestanPage } from './extensionBridge';
 import { getSelectedUniversity, getUniversityOrigin } from './behestan/session';
+import { estimateCurrentBehestanTermId } from './calendarHelper';
 
 const STORAGE_KEY_PROFILE = 'sarvestan_live_profile';
 const STORAGE_KEY_SCHEDULE = 'sarvestan_live_schedule';
@@ -52,13 +53,13 @@ export const DEFAULT_GUEST_PROFILE = {
   major: 'دانشجو',
   degree: 'کارشناسی',
   term: 'نیم‌سال تحصیلی جاری',
-  termNo: '4051',
+  termNo: estimateCurrentBehestanTermId(),
   lastLogin: 'در انتظار ورود',
   photo: null,
   status: 'در انتظار لاگین به بهستان',
   standing: 'در انتظار ورود به بهستان',
   totalUnitsPassed: 0,
-  totalUnitsRequired: 140,
+  totalUnitsRequired: 0,
   gpa: 'ـ',
   isLoggedIn: false
 };
@@ -94,12 +95,12 @@ class BehestanSyncEngine {
             faculty: urlParams.get('fac') || 'دانشگاه صنعتی خواجه نصیرالدین طوسی',
             major: urlParams.get('maj') || 'دانشجو',
             degree: 'کارشناسی',
-            term: urlParams.get('term') || 'نیم‌سال اول سال تحصیلی ۰۵-۱۴۰۴ (۴۰۵۱)',
-            termNo: '4051',
+            term: urlParams.get('term') || 'نیم‌سال تحصیلی جاری',
+            termNo: estimateCurrentBehestanTermId(),
             status: 'مشغول به تحصیل (متصل به بهستان)',
             standing: urlParams.get('standing') || 'ـ',
             totalUnitsPassed: parseInt(urlParams.get('units') || '0', 10),
-            totalUnitsRequired: 140,
+            totalUnitsRequired: 0,
             gpa: urlParams.get('gpa') || 'ـ',
             photo: sanitizePhoto(urlParams.get('photo')),
             isLoggedIn: true

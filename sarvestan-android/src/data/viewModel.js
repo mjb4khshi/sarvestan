@@ -752,9 +752,20 @@ export function getCurriculumView() {
 
   const all = [...(snap.courses || [])];
 
-  // ادغام دروس ثبت‌نام‌شدهٔ ترم جاری از برنامه هفتگی (گزارش ۷۸ و ۸۸) با کارنامه
+  // ادغام دروس ثبت‌نام‌شدهٔ ترم جاری از برنامه هفتگی (گزارش ۷۸ و ۸۸) با کارنامه (بدون کلاس‌های TA و دروس دستی)
   for (const sc of scheduleCourses) {
     if (!sc) continue;
+    const scId = String(sc.id || '');
+    if (
+      scId.startsWith('ta_') ||
+      scId.startsWith('custom_c_') ||
+      sc.classType === 'ta' ||
+      sc.category === 'ta' ||
+      sc.customAdded === true ||
+      /حل\s*تمرین/.test(String(sc.name || sc.course || sc.title || ''))
+    ) {
+      continue;
+    }
     const scCode = cleanCourseCode(sc.code);
     const scName = cleanCourseName(sc.name || sc.course || sc.title || '');
 
@@ -784,9 +795,15 @@ export function getCurriculumView() {
     }
   }
 
-  if (!all.length) return null;
+  if (!all.length && !snap.curriculumReport) return null;
 
-  return buildCurriculumState(all, snap.profile, snap.curriculumStats, snap.curriculumReport);
+  return buildCurriculumState(all, snap.profile, snap.curriculumStats, snap.curriculumReport, {
+    report107Index: snap.report107Index,
+    qrResolvedRules: snap.qrResolvedRules,
+    reg77: snap.reg77,
+    schedule: snap.schedule,
+    curriculumOverrides: snap.curriculumOverrides,
+  });
 }
 
 function buildTermsFromLive(snap) {
