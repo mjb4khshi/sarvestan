@@ -1,4 +1,9 @@
-const CACHE_NAME = 'sarvestan-pwa-v3';
+const CACHE_NAME = 'sarvestan-pwa-v4';
+
+const IS_LOCALHOST =
+  self.location.hostname === 'localhost' ||
+  self.location.hostname === '127.0.0.1' ||
+  self.location.hostname === '[::1]';
 
 // فایل‌های خروجی بیلد که به صورت خودکار در زمان بیلد تزریق می‌شوند
 const BUILD_ASSETS = [
@@ -23,14 +28,16 @@ const STATIC_ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => cache.addAll(STATIC_ASSETS))
-      .catch((err) => {
-        console.warn('[SW] Pre-caching warning:', err);
-      })
-  );
+  if (!IS_LOCALHOST) {
+    event.waitUntil(
+      caches
+        .open(CACHE_NAME)
+        .then((cache) => cache.addAll(STATIC_ASSETS))
+        .catch((err) => {
+          console.warn('[SW] Pre-caching warning:', err);
+        })
+    );
+  }
   self.skipWaiting();
 });
 
@@ -41,7 +48,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys.map((key) => {
-            if (key !== CACHE_NAME) {
+            if (IS_LOCALHOST || key !== CACHE_NAME) {
               return caches.delete(key);
             }
           })
@@ -52,6 +59,7 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  if (IS_LOCALHOST) return;
   const request = event.request;
   if (request.method !== 'GET') return;
 

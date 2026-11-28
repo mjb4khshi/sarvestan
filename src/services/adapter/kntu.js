@@ -41,7 +41,8 @@ export const kntuAdapter = {
     const transcripts = snap.transcripts || [];
     const latest = transcripts[transcripts.length - 1];
     if (latest?.courses?.length) return latest.courses;
-    return (snap.courses || []).filter((c) => c.termId === '4051' || c.grade);
+    const latestTerm = latest?.termId || '';
+    return (snap.courses || []).filter((c) => (latestTerm && c.termId === latestTerm) || c.grade);
   },
   getFinance() {
     return getSnapshot().finance;
@@ -54,7 +55,8 @@ export const kntuAdapter = {
   },
   getExams() {
     const exams = getSnapshot().exams || {};
-    return exams['4042'] || exams['4051'] || Object.values(exams).flat();
+    const keys = Object.keys(exams).filter((k) => Array.isArray(exams[k]) && exams[k].length).sort().reverse();
+    return keys.length ? exams[keys[0]] : Object.values(exams).flat();
   },
 };
 

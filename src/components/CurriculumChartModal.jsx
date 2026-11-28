@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -10,28 +10,53 @@ import {
   Search,
   Share2,
   Download,
+  Upload,
   Copy,
   Check,
   X,
   ChevronDown,
-  ChevronLeft,
-  ArrowRight,
   Info,
-  Calendar,
   Layers,
   GraduationCap,
-  ExternalLink,
-  Award,
   Network,
+  RefreshCw,
+  AlertTriangle,
+  Pin,
+  PinOff,
+  Plus,
+  RotateCcw,
+  FileJson,
+  ListChecks,
+  Trash2,
 } from 'lucide-react';
 import { toFaDigits, toPersianCourseName } from '../utils/faDigits';
 import { useTheme } from '../context/ThemeContext';
 import CurriculumGraphView from './CurriculumGraphView';
 import {
+  buildCurriculumState,
   setManualCourseEquivalence,
   removeManualCourseEquivalence,
-  buildCurriculumState,
+  setCourseStatusOverride,
+  clearCourseStatusOverride,
+  addCustomCurriculumCourse,
+  removeCustomCurriculumCourse,
+  togglePinnedElective,
+  resetAllCurriculumOverrides,
 } from '../services/curriculumEngine';
+import {
+  ELIGIBILITY_STATUS,
+  FALLBACK_MODES,
+  REQUIREMENT_MODE,
+} from '../services/curriculum/index.js';
+import { extractRequiredFacultyCodes } from '../services/adapter/behestan2CurriculumAdapter.js';
+import { getSnapshot, subscribeStore, getStaleOrMissingFaculties107 } from '../services/behestan/store.js';
+import { fetchReport107ByFaculty } from '../services/behestan/client.js';
+import { getSelectedUniversity, isSessionAlive } from '../services/behestan/session.js';
+const EXTENSION_BRIDGE_LOADERS = import.meta.glob('../services/extensionBridge.js');
+import {
+  exportAnonymousCurriculumTemplate,
+  importAnonymousCurriculumTemplate,
+} from '../services/dataTransfer.js';
 import {
   renderCurriculumPoster,
   shareCanvas,
@@ -39,6 +64,52 @@ import {
   saveCanvasImage,
   copyCanvasToClipboard,
 } from '../services/shareImages';
+
+const STATUS_BADGE_MAP = {
+  [ELIGIBILITY_STATUS.PASSED]: { label: 'پاس‌شده', cls: 'bg-success-soft text-success' },
+  [ELIGIBILITY_STATUS.ENROLLED]: { label: 'در حال اخذ', cls: 'bg-accent-soft text-accent' },
+  [ELIGIBILITY_STATUS.AVAILABLE]: { label: 'قابل اخذ قطعی', cls: 'bg-primary-soft text-primary' },
+  [ELIGIBILITY_STATUS.AVAILABLE_WITH_COREQ]: { label: 'قابل اخذ با هم‌نیاز', cls: 'bg-base-500/30 text-base-content' },
+  [ELIGIBILITY_STATUS.AVAILABLE_VIA_FAILED_PREREQ]: { label: 'مجاز با شرط ردی', cls: 'bg-base-500/30 text-warning' },
+  [ELIGIBILITY_STATUS.CONFLICTED]: { label: 'تداخل متضاد', cls: 'bg-base-500/30 text-danger' },
+  [ELIGIBILITY_STATUS.LOCKED]: { label: 'قفل‌شده', cls: 'bg-base-500/25 text-neutral' },
+};
+
+function DataSourcePill({ fallbackMode, isAnonymousTemplate, fetchedFaculties }) {
+  if (isAnonymousTemplate) {
+    return (
+      <span className="text-[9.5px] font-black px-2 py-0.5 rounded-lg bg-accent-soft text-accent border border-accent/30 shrink-0">
+        قالب بی‌نام چارت
+      </span>
+    );
+  }
+  if (fallbackMode === FALLBACK_MODES.FULL_DYNAMIC) {
+    return (
+      <span className="text-[9.5px] font-black px-2 py-0.5 rounded-lg bg-success-soft text-success border border-success/30 shrink-0">
+        زنده ۲۸۴ + ۱۰۷ ({toFaDigits((fetchedFaculties || []).length)} دانشکده)
+      </span>
+    );
+  }
+  if (fallbackMode === FALLBACK_MODES.QR_SNAPSHOT) {
+    return (
+      <span className="text-[9.5px] font-black px-2 py-0.5 rounded-lg bg-primary-soft text-primary border border-primary/30 shrink-0">
+        اسنپ‌شات قوانین (QR)
+      </span>
+    );
+  }
+  if (fallbackMode === FALLBACK_MODES.REPORT_284_ONLY) {
+    return (
+      <span className="text-[9.5px] font-black px-2 py-0.5 rounded-lg bg-base-500/25 text-warning border border-warning/35 shrink-0">
+        فقط سرفصل ۲۸۴
+      </span>
+    );
+  }
+  return (
+    <span className="text-[9.5px] font-black px-2 py-0.5 rounded-lg bg-base-500/25 text-neutral border border-base-500/35 shrink-0">
+      آمار کارنامه
+    </span>
+  );
+}
 
 export default function CurriculumChartModal({
   isOpen,
@@ -48,60 +119,140 @@ export default function CurriculumChartModal({
 }) {
   const { currentTheme } = useTheme();
 
-  // تب نمای کلی: 'categories' (سرفصل‌ها و تطبیق)، 'graph' (گراف تعاملی جریان)، یا 'all' (فهرست جامع)
+  // تب‌ها: 'categories' | 'registration' | 'all' | 'graph'
   const [activeTab, setActiveTab] = useState('categories');
-
-  // فیلتر سریع وضعیت: 'all' | 'available' | 'locked' | 'passed' | 'enrolled' | 'equivalent'
+  const [simMode, setSimMode] = useState('current'); // 'current' | 'whatIfNextTerm'
   const [statusFilter, setStatusFilter] = useState('all');
-
-  // جستجو در نام یا کد درس
   const [searchQuery, setSearchQuery] = useState('');
+  const [expandedCatIds, setExpandedCatIds] = useState({});
 
-  // درس انتخاب‌شده برای نمایش مودال جزئیات پیش‌نیازها و پیش‌درآمدها
-  const [selectedCourse, setSelectedCourse] = useState(null);
-
-  // شیت انتخاب درس جهت معادل‌سازی دستی
+  const [selectedCourseCode, setSelectedCourseCode] = useState(null);
   const [equivTargetCourse, setEquivTargetCourse] = useState(null);
   const [equivSearchQuery, setEquivSearchQuery] = useState('');
-  const [, setCurriculumTick] = useState(0);
+  const [curriculumTick, setCurriculumTick] = useState(0);
 
-  // پیش‌نمایش پوستر جهت اشتراک‌گذاری
+  // ابزار افزودن درس دستی
+  const [customCourseOpen, setCustomCourseOpen] = useState(false);
+  const [customForm, setCustomForm] = useState({
+    name: '',
+    code: '',
+    units: 3,
+    categoryName: '',
+    prereqText: '',
+    status: 'none',
+  });
+
+  // همگام‌سازی قوانین ۱۰۷، ایمپورت/اکسپورت قالب و تاییدیه‌های درون‌مودال (بدون alert/confirm)
+  const [refreshing107, setRefreshing107] = useState(false);
+  const [inlineNotice, setInlineNotice] = useState(null); // { tone: 'success'|'warn'|'danger'|'info', text }
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [pendingTemplateImport, setPendingTemplateImport] = useState(null);
+  const templateInputRef = useRef(null);
+
+  // پوستر گرافیکی
   const [posterPreview, setPosterPreview] = useState(null);
   const [posterGenerating, setPosterGenerating] = useState(false);
   const [posterMsg, setPosterMsg] = useState('');
   const [copiedPoster, setCopiedPoster] = useState(false);
 
+  const showNotice = (text, tone = 'info') => {
+    setInlineNotice({ text, tone });
+    setTimeout(() => {
+      setInlineNotice((prev) => (prev?.text === text ? null : prev));
+    }, 5000);
+  };
+
+  useEffect(() => {
+    const handleUpdate = () => setCurriculumTick((t) => t + 1);
+    window.addEventListener('sarvestan:curriculum-update', handleUpdate);
+    window.addEventListener('sarvestan_data_restored', handleUpdate);
+    return () => {
+      window.removeEventListener('sarvestan:curriculum-update', handleUpdate);
+      window.removeEventListener('sarvestan_data_restored', handleUpdate);
+    };
+  }, []);
+
+  const storeSnap = useSyncExternalStore(subscribeStore, getSnapshot, getSnapshot);
+  const liveSnap = useMemo(() => {
+    void curriculumTick;
+    return storeSnap || {};
+  }, [storeSnap, curriculumTick]);
+
   const effectiveCurriculum = useMemo(() => {
-    if (curriculumState && curriculumState.allCourses?.length) {
+    const hasLiveStore =
+      Boolean(liveSnap?.curriculumReport?.categories?.length) ||
+      Boolean(liveSnap?.courses?.length) ||
+      Boolean(liveSnap?.curriculumStats?.byType?.length);
+
+    if (!hasLiveStore && curriculumState && curriculumState.allCourses?.length && simMode === 'current') {
       return curriculumState;
     }
-    return buildCurriculumState([], student || {}, null, null);
-  }, [curriculumState, student]);
+
+    const coursesInput =
+      (liveSnap?.courses?.length ? liveSnap.courses : null) ||
+      (curriculumState?.userCourses?.length ? curriculumState.userCourses : []);
+
+    return buildCurriculumState(
+      coursesInput,
+      liveSnap?.profile || student || {},
+      liveSnap?.curriculumStats || null,
+      liveSnap?.curriculumReport || null,
+      {
+        report107Index: liveSnap?.report107Index,
+        qrResolvedRules: liveSnap?.qrResolvedRules,
+        reg77: liveSnap?.reg77,
+        schedule: liveSnap?.schedule,
+        curriculumOverrides: liveSnap?.curriculumOverrides,
+        mode: simMode,
+      },
+    );
+  }, [liveSnap, curriculumState, student, simMode]);
 
   const {
-    degreeTitle,
-    university,
-    totalCredits,
-    passedCredits,
-    enrolledCredits,
-    remainingCredits,
-    progressPercent,
-    availableCount,
-    lockedCount,
-    passedCount,
-    semesters = [],
+    meta = {},
+    degreeTitle = 'برنامه آموزشی دانشجو',
+    totalCredits = 0,
+    passedCredits = 0,
+    enrolledCredits = 0,
+    remainingCredits = 0,
+    progressPercent = 0,
+    availableCount = 0,
+    lockedCount = 0,
+    passedCount = 0,
     categories = [],
     allCourses = [],
-  } = effectiveCurriculum;
+    coursesByCode = {},
+    eligibilityBuckets = {
+      passed: [],
+      enrolled: [],
+      available: [],
+      availableWithCoreq: [],
+      availableViaFailedPrereq: [],
+      conflicted: [],
+      locked: [],
+    },
+    electivePool = [],
+    pinnedElectives = [],
+    outsideProgramCourses = [],
+    graph = { nodes: [], edges: [], dagLayers: [], criticalPathCodes: [] },
+  } = effectiveCurriculum || {};
 
-  // گوش فرادادن به تغییرات معادل‌سازی‌ها جهت به‌روزرسانی رندر
-  useEffect(() => {
-    const handleUpdate = () => {
-      setCurriculumTick((t) => t + 1);
-    };
-    window.addEventListener('sarvestan:curriculum-update', handleUpdate);
-    return () => window.removeEventListener('sarvestan:curriculum-update', handleUpdate);
-  }, []);
+  const fallbackMode = meta?.coverageStatus?.fallbackMode || FALLBACK_MODES.TRANSCRIPT_STATS_ONLY;
+  const isAnonymousTemplate = Boolean(liveSnap?.curriculumReport?.isAnonymousTemplate);
+  const fetchedFaculties = meta?.coverageStatus?.fetchedFaculties || [];
+  const missingFaculties = meta?.coverageStatus?.missingFaculties || [];
+  const assumedPassedUnits = meta?.assumedPassedUnits || 0;
+
+  const selectedCourse = useMemo(() => {
+    if (!selectedCourseCode) return null;
+    return (
+      coursesByCode?.[selectedCourseCode] ||
+      allCourses.find((c) => c.code === selectedCourseCode) ||
+      electivePool.find((c) => c.code === selectedCourseCode) ||
+      outsideProgramCourses.find((c) => c.code === selectedCourseCode) ||
+      null
+    );
+  }, [selectedCourseCode, coursesByCode, allCourses, electivePool, outsideProgramCourses]);
 
   const availableUserCourses = useMemo(() => {
     const list = effectiveCurriculum?.userCourses || [];
@@ -114,51 +265,203 @@ export default function CurriculumChartModal({
     });
   }, [effectiveCurriculum?.userCourses, equivSearchQuery]);
 
-  const handleApplyEquivalence = (targetCourse) => {
-    if (!equivTargetCourse || !targetCourse) return;
-    setManualCourseEquivalence(equivTargetCourse, targetCourse);
-    if (
-      selectedCourse &&
-      (selectedCourse.code === equivTargetCourse.code || selectedCourse.name === equivTargetCourse.name)
-    ) {
-      setSelectedCourse({
-        ...selectedCourse,
-        isEquivalent: true,
-        equivSource: 'manual',
-        equivInfo: {
-          chartCode: equivTargetCourse.code,
-          chartName: equivTargetCourse.name,
-          targetCode: targetCourse.code,
-          targetName: targetCourse.name,
-          source: 'manual',
-        },
-        status: targetCourse.isPassed ? 'passed' : 'enrolled',
-        gradeDisplay: targetCourse.gradeDisplay || (targetCourse.isPassed ? 'قبول' : 'در حال اخذ'),
-        termTaken: targetCourse.termTaken || '',
-      });
+  const isExtEnv = (() => {
+    try {
+      const p = window.location.protocol;
+      return p === 'chrome-extension:' || p === 'moz-extension:';
+    } catch {
+      return false;
     }
-    setEquivTargetCourse(null);
+  })();
+
+  // به‌روزرسانی قوانین گزارش ۱۰۷
+  const handleRefresh107 = async () => {
+    if (refreshing107) return;
+    setRefreshing107(true);
+    try {
+      const requiredFacs = extractRequiredFacultyCodes({
+        curriculumReport: liveSnap?.curriculumReport,
+        courses: liveSnap?.courses || [],
+        reg77: liveSnap?.reg77 || null,
+        schedule: liveSnap?.schedule || null,
+        profile: liveSnap?.profile || student || {},
+      });
+      if (!requiredFacs.length) {
+        showNotice('هنوز کد درسی برای شناسایی دانشکده‌های ۱۰۷ دریافت نشده است.', 'warn');
+        return;
+      }
+
+      if (isExtEnv) {
+        const loader = Object.values(EXTENSION_BRIDGE_LOADERS)[0];
+        if (loader) {
+          const { requestReport107Sync } = await loader();
+          const res = await requestReport107Sync(requiredFacs, { force: true });
+          if (res?.ok) {
+            showNotice(`درخواست به‌روزرسانی ۱۰۷ برای ${toFaDigits(requiredFacs.length)} دانشکده به تب بهستان ارسال شد.`, 'success');
+          } else {
+            showNotice('تب فعالی از بهستان یافت نشد؛ لطفاً یک بار صفحه بهستان را باز کنید.', 'warn');
+          }
+          return;
+        }
+      }
+
+      if (!isSessionAlive()) {
+        showNotice('نشست بهستان فعال نیست؛ ابتدا وارد شوید یا از ایمپورت قالب چارت استفاده کنید.', 'warn');
+        return;
+      }
+
+      const staleOrAll = getStaleOrMissingFaculties107(requiredFacs, {
+        universityId: getSelectedUniversity(),
+        force: true,
+      });
+      let okCount = 0;
+      let errMsg = '';
+      for (const fc of staleOrAll) {
+        const res = await fetchReport107ByFaculty(fc);
+        if (!res?.error) okCount++;
+        else errMsg = res.error;
+      }
+      if (okCount > 0) {
+        setCurriculumTick((t) => t + 1);
+        showNotice(`قوانین ۱۰۷ برای ${toFaDigits(okCount)} دانشکده با موفقیت به‌روز شد ✓`, 'success');
+      } else {
+        showNotice(errMsg || 'گزارش ۱۰۷ در سامانه این دانشگاه در دسترس نبود.', 'warn');
+      }
+    } catch (e) {
+      showNotice(`خطا در به‌روزرسانی ۱۰۷: ${e?.message || e}`, 'danger');
+    } finally {
+      setRefreshing107(false);
+    }
   };
 
-  const handleRemoveEquivalence = (course) => {
-    if (!course) return;
-    removeManualCourseEquivalence(course);
-    if (selectedCourse && (selectedCourse.code === course.code || selectedCourse.name === course.name)) {
-      setSelectedCourse({
-        ...selectedCourse,
-        isEquivalent: false,
-        equivSource: null,
-        equivInfo: null,
-        status: selectedCourse.prerequisites?.every((p) => p.isPassed) ? 'available' : 'locked',
-        gradeDisplay: null,
+  // خروجی قالب بی‌نام چارت
+  const handleExportTemplate = async () => {
+    try {
+      const tpl = exportAnonymousCurriculumTemplate({
+        curriculumReport: liveSnap?.curriculumReport,
+        report107Index: liveSnap?.report107Index,
+        qrResolvedRules: liveSnap?.qrResolvedRules,
+        universityId: getSelectedUniversity(),
       });
+      const json = JSON.stringify(tpl, null, 2);
+      const prog = tpl.programSignature?.programCode || 'chart';
+      const fileName = `sarvestan-chart-template-${prog}.json`;
+
+      if (typeof window !== 'undefined' && window.Capacitor?.Plugins?.SarvestanShare?.shareFile) {
+        await window.Capacitor.Plugins.SarvestanShare.shareFile({
+          content: json,
+          filename: fileName,
+          mimeType: 'application/json',
+          title: 'قالب بی‌نام چارت سروستان',
+        });
+      } else {
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+        }, 800);
+      }
+      showNotice('قالب بی‌نام چارت (بدون نام، شماره دانشجویی، معدل و نمرات) ذخیره شد ✓', 'success');
+    } catch (e) {
+      showNotice(e?.message || 'امکان ساخت قالب بی‌نام وجود ندارد.', 'warn');
     }
   };
 
-  // فیلتر دروس بر اساس جستجو و وضعیت
+  const handleSelectTemplateFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const txt = await file.text();
+      const parsed = JSON.parse(txt);
+      if (parsed?.type !== 'sarvestan_curriculum_template' || !parsed?.blueprint284?.categories?.length) {
+        showNotice('فایل انتخاب‌شده قالب معتبر چارت سروستان نیست.', 'danger');
+        return;
+      }
+      if (meta?.hasManualOverrides) {
+        setPendingTemplateImport(parsed);
+      } else {
+        const res = await importAnonymousCurriculumTemplate(parsed, { preserveManualOverrides: true });
+        setCurriculumTick((t) => t + 1);
+        showNotice(`قالب چارت با ${toFaDigits(res.categoriesCount)} سرفصل با موفقیت وارد شد ✓`, 'success');
+      }
+    } catch {
+      showNotice('خطا در خواندن فایل JSON قالب چارت.', 'danger');
+    }
+  };
+
+  const finalizeTemplateImport = async (preserveManualOverrides) => {
+    if (!pendingTemplateImport) return;
+    try {
+      const res = await importAnonymousCurriculumTemplate(pendingTemplateImport, { preserveManualOverrides });
+      setPendingTemplateImport(null);
+      setCurriculumTick((t) => t + 1);
+      showNotice(`قالب چارت با ${toFaDigits(res.categoriesCount)} سرفصل وارد شد ✓`, 'success');
+    } catch (e) {
+      showNotice(e?.message || 'خطا در ایمپورت قالب.', 'danger');
+    }
+  };
+
+  // افزودن درس دستی
+  const openAddCustomCourse = (defaultCatName = '') => {
+    const firstValidCat = defaultCatName || categories.find((c) => !c.isOutside)?.name || '';
+    setCustomForm({
+      name: '',
+      code: '',
+      units: 3,
+      categoryName: firstValidCat,
+      prereqText: '',
+      status: 'none',
+    });
+    setCustomCourseOpen(true);
+  };
+
+  const handleSubmitCustomCourse = (e) => {
+    e.preventDefault();
+    if (!customForm.name.trim()) {
+      showNotice('نام درس دستی نمی‌تواند خالی باشد.', 'warn');
+      return;
+    }
+    const prereqCodes = customForm.prereqText
+      .split(/[,،\s]+/)
+      .map((s) => s.trim())
+      .filter((s) => /^\d{5,}|^MANUAL_/i.test(s));
+
+    addCustomCurriculumCourse({
+      name: customForm.name.trim(),
+      code: customForm.code.trim() || undefined,
+      units: Number(customForm.units) || 3,
+      categoryName: customForm.categoryName,
+      prereqCodes,
+      status: customForm.status,
+    });
+    setCustomCourseOpen(false);
+    showNotice(`درس «${customForm.name.trim()}» به چارت اضافه شد ✓`, 'success');
+  };
+
   const filterCourse = (c) => {
+    const st = c.eligibilityStatus || c.status;
+    if (statusFilter === 'available' && st !== ELIGIBILITY_STATUS.AVAILABLE) return false;
+    if (
+      statusFilter === 'coreq_or_fail' &&
+      st !== ELIGIBILITY_STATUS.AVAILABLE_WITH_COREQ &&
+      st !== ELIGIBILITY_STATUS.AVAILABLE_VIA_FAILED_PREREQ
+    ) {
+      return false;
+    }
+    if (statusFilter === 'passed' && st !== ELIGIBILITY_STATUS.PASSED) return false;
+    if (statusFilter === 'enrolled' && st !== ELIGIBILITY_STATUS.ENROLLED) return false;
+    if (statusFilter === 'conflicted' && st !== ELIGIBILITY_STATUS.CONFLICTED) return false;
+    if (statusFilter === 'locked' && st !== ELIGIBILITY_STATUS.LOCKED) return false;
     if (statusFilter === 'equivalent' && !c.isEquivalent) return false;
-    else if (statusFilter !== 'all' && statusFilter !== 'equivalent' && c.status !== statusFilter) return false;
+    if (statusFilter === 'manual' && !c.isManualOverride) return false;
+
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
       const nameMatch = (c.name || '').toLowerCase().includes(q);
@@ -172,21 +475,21 @@ export default function CurriculumChartModal({
     return true;
   };
 
-
-  // تولید پوستر گرافیکی چارت
+  // پوستر گرافیکی
   const handleGeneratePoster = async () => {
     setPosterGenerating(true);
     setPosterMsg('');
     try {
       const canvas = await renderCurriculumPoster({
         theme: currentTheme,
-        curriculumState,
-        student,
+        curriculumState: effectiveCurriculum,
+        student: student || liveSnap?.profile || {},
       });
       const url = canvasToDataUrl(canvas);
       setPosterPreview({ canvas, url });
     } catch (err) {
       console.error('[Poster Error]', err);
+      showNotice('خطا در تولید پوستر چارت.', 'danger');
     } finally {
       setPosterGenerating(false);
     }
@@ -199,12 +502,7 @@ export default function CurriculumChartModal({
         filename: 'sarvestan-curriculum.png',
         title: `چارت تحصیلی ${student?.fullName || ''} — سروستان`,
       });
-      if (res === 'downloaded') {
-        setPosterMsg('تصویر با موفقیت ذخیره شد ✓');
-        setTimeout(() => setPosterMsg(''), 3000);
-      } else if (res !== 'shared' && res !== 'cancelled') {
-        setPosterMsg('امکان اشتراک مستقیم نیست؛ لطفاً دانلود کنید.');
-      }
+      if (res === 'downloaded') setPosterMsg('تصویر با موفقیت ذخیره شد ✓');
     } catch (e) {
       setPosterMsg('خطا در اشتراک‌گذاری: ' + String(e?.message || e));
     }
@@ -215,7 +513,6 @@ export default function CurriculumChartModal({
     try {
       await saveCanvasImage(posterPreview.canvas, 'sarvestan-curriculum-chart.png');
       setPosterMsg('تصویر با موفقیت ذخیره شد ✓');
-      setTimeout(() => setPosterMsg(''), 3000);
     } catch (e) {
       setPosterMsg('خطا در ذخیره تصویر: ' + String(e?.message || e));
     }
@@ -227,20 +524,23 @@ export default function CurriculumChartModal({
     if (ok) {
       setCopiedPoster(true);
       setPosterMsg('تصویر چارت در کلیپ‌بورد کپی شد ✓');
-      setTimeout(() => {
-        setCopiedPoster(false);
-        setPosterMsg('');
-      }, 3000);
+      setTimeout(() => setCopiedPoster(false), 2500);
     } else {
-      setPosterMsg('مرورگر اجازه کپی تصویر را نداد — از دانلود استفاده کنید.');
+      setPosterMsg('مرورگر اجازه کپی مستقیم را نداد؛ از دانلود استفاده کنید.');
     }
   };
 
   if (!isOpen) return null;
 
+  const isEmptyChart = categories.length === 0 && allCourses.length === 0 && outsideProgramCourses.length === 0;
+  const readyForRegCount =
+    eligibilityBuckets.available.length +
+    eligibilityBuckets.availableWithCoreq.length +
+    eligibilityBuckets.availableViaFailedPrereq.length;
+  const emptyElectiveCategory = categories.find((c) => c.isElectivePoolOnly);
+
   const modalContent = (
-    <div className="fixed inset-0 z-[999] flex items-end sm:items-center justify-center p-0 sm:p-4">
-      {/* لایه تاریک پشت‌زمینه */}
+    <div className="fixed inset-0 z-[999] flex items-end sm:items-center justify-center p-0 sm:p-4" dir="rtl">
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -249,28 +549,37 @@ export default function CurriculumChartModal({
         className="absolute inset-0 bg-black/75 backdrop-blur-md"
       />
 
-      {/* کانتینر اصلی مودال تمام‌صفحه */}
       <motion.div
         initial={{ y: '100%', opacity: 0.5 }}
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: '100%', opacity: 0.5 }}
         transition={{ type: 'spring', damping: 28, stiffness: 300 }}
-        className="relative z-10 w-full max-w-[620px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/40 p-4 sm:p-5 shadow-2xl h-[92vh] flex flex-col overflow-hidden"
+        className="relative z-10 w-full max-w-[680px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/40 p-4 sm:p-5 shadow-2xl h-[93vh] flex flex-col overflow-hidden"
       >
-        {/* ۱. هدر ثابت با عنوان رشته، خروجی پوستر و دکمه بستن */}
-        <div className="flex items-center justify-between pb-3.5 border-b border-base-500/30 shrink-0">
+        <input
+          ref={templateInputRef}
+          type="file"
+          accept=".json,application/json"
+          onChange={handleSelectTemplateFile}
+          className="hidden"
+        />
+
+        {/* ۱. هدر مودال با شفافیت منبع و ابزارها */}
+        <div className="flex items-start justify-between gap-2 pb-3 border-b border-base-500/30 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-10 h-10 rounded-2xl bg-accent-soft text-accent grid place-items-center shrink-0 border border-accent/20 shadow-xs">
+            <span className="w-10 h-10 rounded-2xl bg-accent-soft text-accent grid place-items-center shrink-0 border border-accent/20">
               <BookOpenCheck className="w-5 h-5" />
             </span>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-[15px] sm:text-[16px] font-black text-base-content truncate">
-                  چارت و نقشه راه تحصیلی
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h3 className="text-[15px] font-black text-base-content truncate">
+                  چارت و برنامه‌ریزی انتخاب واحد
                 </h3>
-                <span className="text-[9.5px] font-black px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-500 border border-amber-500/30 shrink-0">
-                  آزمایشی · در دست توسعه
-                </span>
+                <DataSourcePill
+                  fallbackMode={fallbackMode}
+                  isAnonymousTemplate={isAnonymousTemplate}
+                  fetchedFaculties={fetchedFaculties}
+                />
               </div>
               <p className="text-[11px] text-neutral truncate mt-0.5">
                 {degreeTitle} · {toFaDigits(totalCredits)} واحد مصوب
@@ -278,586 +587,1171 @@ export default function CurriculumChartModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-8 h-8 rounded-full bg-base-500/30 text-neutral hover:text-base-content grid place-items-center shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* نوار ابزار عملیاتی + تاگل فوری What-If */}
+        <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 border-b border-base-500/20 shrink-0">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setSimMode((m) => (m === 'current' ? 'whatIfNextTerm' : 'current'))}
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black flex items-center gap-1.5 cursor-pointer border transition-all ${
+                simMode === 'whatIfNextTerm'
+                  ? 'bg-primary text-primary-content border-primary shadow-xs'
+                  : 'bg-base-500/20 text-base-content border-base-500/35 hover:bg-base-500/30'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{simMode === 'whatIfNextTerm' ? 'شبیه‌ساز ترم بعد: فعال' : 'شبیه‌ساز ترم بعد (What-If)'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleRefresh107}
+              disabled={refreshing107}
+              className="px-2.5 py-1.5 rounded-xl bg-base-500/20 hover:bg-base-500/30 text-base-content border border-base-500/30 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing107 ? 'animate-spin' : ''}`} />
+              <span>به‌روزرسانی ۱۰۷</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={handleExportTemplate}
+              disabled={!categories.length}
+              title="ساخت فایل JSON بی‌نام از ساختار چارت و قوانین (بدون نام و نمره)"
+              className="px-2 py-1.5 rounded-xl bg-base-500/20 hover:bg-base-500/30 text-base-content border border-base-500/30 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40"
+            >
+              <FileJson className="w-3.5 h-3.5 text-primary" />
+              <span>خروجی قالب بی‌نام</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => templateInputRef.current?.click()}
+              className="px-2 py-1.5 rounded-xl bg-base-500/20 hover:bg-base-500/30 text-base-content border border-base-500/30 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5 text-accent" />
+              <span>ایمپورت قالب</span>
+            </button>
+
             <button
               type="button"
               onClick={handleGeneratePoster}
-              disabled={posterGenerating}
-              className="px-3 py-1.5 rounded-xl bg-accent text-accent-content font-bold text-[11.5px] flex items-center gap-1.5 shadow-sm hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+              disabled={posterGenerating || isEmptyChart}
+              className="px-2.5 py-1.5 rounded-xl bg-accent text-accent-content font-bold text-[10.5px] flex items-center gap-1 cursor-pointer hover:brightness-110 disabled:opacity-40"
             >
               <Share2 className="w-3.5 h-3.5" />
-              <span>پوستر چارت</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-8 h-8 rounded-full bg-base-500/30 text-neutral hover:text-base-content grid place-items-center transition-colors"
-            >
-              <X className="w-4 h-4" />
+              <span>پوستر</span>
             </button>
           </div>
         </div>
 
-        {/* ۲. محتوای اسکرول‌پذیر اصلی */}
-        <div className="overflow-y-auto flex-1 py-3 space-y-3.5 pr-0.5 no-scrollbar">
-          {/* بنر اطلاع‌رسانی نسخه آزمایشی و در دست توسعه */}
-          <div className="p-2.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-center gap-2 text-[11px] text-amber-600 dark:text-amber-400">
-            <Sparkles className="w-4 h-4 shrink-0 text-amber-500" />
-            <span>
-              این بخش به‌صورت <strong>آزمایشی و در دست توسعه</strong> فعال شده است. داده‌های چارت در حال تکمیل بوده و ممکن است شامل مغایرت‌های جزئی باشد.
-            </span>
-          </div>
+        {/* اعلان درون‌مودال (بدون alert/confirm) */}
+        <div className="space-y-1.5 shrink-0 pt-2">
+          {inlineNotice && (
+            <div
+              className={`px-3 py-2 rounded-xl border text-[11px] font-bold flex items-center justify-between gap-2 ${
+                inlineNotice.tone === 'success'
+                  ? 'bg-success-soft border-success/35 text-success'
+                  : inlineNotice.tone === 'danger'
+                  ? 'bg-base-500/25 border-danger/50 text-danger'
+                  : inlineNotice.tone === 'warn'
+                  ? 'bg-base-500/25 border-warning/50 text-warning'
+                  : 'bg-primary-soft border-primary/35 text-primary'
+              }`}
+            >
+              <span>{inlineNotice.text}</span>
+              <button type="button" onClick={() => setInlineNotice(null)} className="cursor-pointer">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
-          {/* کارت وضعیت و پیشرفت کل دوره (کاملاً داینامیک) */}
-          <div className="sarv-card p-4 bg-accent-soft/30 border border-accent/25 relative overflow-hidden">
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-2">
-                <GraduationCap className="w-4.5 h-4.5 text-accent" />
-                <span className="text-[13px] font-black text-base-content">
-                  پیشرفت فارغ‌التحصیلی
-                </span>
-              </div>
-              <span className="text-[14px] font-black text-accent font-mono">
-                {toFaDigits(progressPercent)}٪
+          {pendingTemplateImport && (
+            <div className="p-2.5 rounded-2xl bg-primary-soft border border-primary/35 text-[11px] flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-base-content">
+                تیک‌ها یا دروس دستی قبلی دارید. هنگام ایمپورت قالب جدید چه شود؟
               </span>
-            </div>
-
-            {/* نوار متریال مدرن پیشرفت (رنگ یکدست بدون گرادیان) */}
-            <div className="h-3 rounded-full bg-base-500/40 overflow-hidden relative p-0.5">
-              <div
-                className="h-full rounded-full bg-primary transition-all duration-700 shadow-sm"
-                style={{ width: `${Math.max(4, Math.min(100, progressPercent))}%` }}
-              />
-            </div>
-
-            {/* کارت‌های ۴ گانه آمار واحدها */}
-            <div className="grid grid-cols-4 gap-1.5 mt-3 text-center">
-              <div className="rounded-xl p-2 bg-base/60 border border-base-500/20 shadow-2xs">
-                <span className="text-[10px] text-neutral block font-medium">پاس‌شده</span>
-                <p className="text-[14px] font-black text-success mt-0.5">
-                  {toFaDigits(passedCredits)}
-                </p>
-              </div>
-              <div className="rounded-xl p-2 bg-base/60 border border-base-500/20 shadow-2xs">
-                <span className="text-[10px] text-neutral block font-medium">ترم جاری</span>
-                <p className="text-[14px] font-black text-accent mt-0.5">
-                  {toFaDigits(enrolledCredits)}
-                </p>
-              </div>
-              <div className="rounded-xl p-2 bg-base/60 border border-base-500/20 shadow-2xs">
-                <span className="text-[10px] text-neutral block font-medium">مجاز بعد ⭐</span>
-                <p className="text-[14px] font-black text-warning mt-0.5">
-                  {toFaDigits(availableCount)}
-                </p>
-              </div>
-              <div className="rounded-xl p-2 bg-base/60 border border-base-500/20 shadow-2xs">
-                <span className="text-[10px] text-neutral block font-medium">باقیمانده</span>
-                <p className="text-[14px] font-black text-neutral mt-0.5">
-                  {toFaDigits(remainingCredits)}
-                </p>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => finalizeTemplateImport(true)}
+                  className="px-2.5 py-1 rounded-lg bg-primary text-primary-content font-bold cursor-pointer"
+                >
+                  حفظ تغییرات دستی
+                </button>
+                <button
+                  type="button"
+                  onClick={() => finalizeTemplateImport(false)}
+                  className="px-2.5 py-1 rounded-lg bg-base-500/30 text-base-content font-bold cursor-pointer"
+                >
+                  پاکسازی و ایمپورت
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingTemplateImport(null)}
+                  className="px-2 py-1 rounded-lg text-neutral cursor-pointer"
+                >
+                  انصراف
+                </button>
               </div>
             </div>
-          </div>
+          )}
 
-          {/* ۳. کنترل‌های تغییر نما و فیلترها */}
-          <div className="space-y-2.5">
-            {/* انتخابگر ۳ نمای سرفصل‌ها، گراف تعاملی جریان، یا فهرست جامع دروس */}
-            <div className="flex items-center gap-1 p-1 rounded-2xl bg-base-500/20 border border-base-500/30 relative">
-              {[
-                { id: 'categories', label: 'سرفصل‌ها و دسته‌بندی‌ها', icon: Layers },
-                { id: 'graph', label: 'گراف تعاملی جریان پیش‌نیازها', icon: Network },
-                { id: 'all', label: 'فهرست جامع دروس', icon: BookOpenCheck },
-              ].map((tab) => {
-                const Icon = tab.icon;
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`flex-1 py-2 px-1 rounded-xl text-[11.5px] font-bold flex items-center justify-center gap-1.5 transition-colors relative z-10 cursor-pointer ${
-                      isActive ? 'text-primary-content' : 'text-neutral hover:text-base-content'
-                    }`}
-                  >
-                    {isActive && (
-                      <motion.div
-                        layoutId="activeChartTabPill"
-                        className="absolute inset-0 bg-primary rounded-xl shadow-xs -z-10"
-                        transition={{ type: 'spring', bounce: 0.18, duration: 0.38 }}
-                      />
-                    )}
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* جعبه جستجو و فیلتر وضعیت */}
-            <div className="flex items-center gap-2">
-              <div className="flex-1 relative">
-                <Search className="w-3.5 h-3.5 absolute right-3 top-1/2 -translate-y-1/2 text-neutral" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="جستجو در نام یا کد درس..."
-                  className="w-full pl-3 pr-8 py-2 rounded-xl bg-base-500/20 border border-base-500/30 text-[11.5px] text-base-content placeholder-neutral focus:outline-none focus:border-primary"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral hover:text-base-content cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
+          {confirmResetOpen && (
+            <div className="p-2.5 rounded-2xl bg-base-500/20 border border-danger/45 text-[11px] flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-base-content">
+                تمام تیک‌های دستی، دروس اضافه‌شده و اختیاری‌های پین‌شده پاک و به وضعیت رسمی برگردد؟
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetAllCurriculumOverrides();
+                    setConfirmResetOpen(false);
+                    showNotice('تمام تغییرات دستی چارت به حالت رسمی بازگشت ✓', 'success');
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-base text-danger border border-danger/40 font-black cursor-pointer"
+                >
+                  تایید بازگشت
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetOpen(false)}
+                  className="px-2.5 py-1 rounded-lg bg-base-500/30 text-base-content font-bold cursor-pointer"
+                >
+                  انصراف
+                </button>
               </div>
-            </div>
-
-            {/* فیلترهای چیپ وضعیت با انیمیشن لغزان */}
-            <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar text-[11px] relative">
-              {[
-                { id: 'all', label: 'همه دروس' },
-                { id: 'available', label: `مجاز ترم بعد (${toFaDigits(availableCount)}) ⭐` },
-                { id: 'passed', label: `پاس‌شده (${toFaDigits(passedCount)}) ✓` },
-                { id: 'enrolled', label: `در حال اخذ (${toFaDigits(allCourses.filter((c) => c.status === 'enrolled').length)}) ⏳` },
-                { id: 'locked', label: `قفل‌شده (${toFaDigits(lockedCount)}) 🔒` },
-                { id: 'equivalent', label: `تطبیق واحد (${toFaDigits(allCourses.filter((c) => c.isEquivalent).length)}) 🔄` },
-              ].map((f) => {
-                const isSel = statusFilter === f.id;
-                return (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setStatusFilter(f.id)}
-                    className={`px-3 py-1.5 rounded-xl whitespace-nowrap font-bold transition-colors cursor-pointer relative z-10 ${
-                      isSel
-                        ? 'text-accent-content'
-                        : 'text-neutral hover:text-base-content bg-base-500/20 hover:bg-base-500/30'
-                    }`}
-                  >
-                    {isSel && (
-                      <motion.div
-                        layoutId="activeStatusFilterPill"
-                        className="absolute inset-0 bg-accent rounded-xl shadow-2xs -z-10"
-                        transition={{ type: 'spring', bounce: 0.18, duration: 0.35 }}
-                      />
-                    )}
-                    {f.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* ۴. نمایش نمای انتخابی بدون هیچ ترم‌بندی */}
-          {activeTab === 'graph' ? (
-            /* نمای گراف تعاملی روابط و جریان پیش‌نیازها */
-            <CurriculumGraphView
-              allCourses={curriculumState?.allCourses || []}
-              categories={categories}
-              onSelectCourseDetails={(c) => setSelectedCourse(c)}
-            />
-          ) : activeTab === 'all' ? (
-            /* نمای فهرست جامع تمام دروس چارت */
-            <div className="space-y-2">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {allCourses.filter(filterCourse).map((c) => (
-                  <button
-                    key={c.code || c.name}
-                    type="button"
-                    onClick={() => setSelectedCourse(c)}
-                    className="p-3 rounded-2xl bg-base-500/15 hover:bg-base-500/25 border border-base-500/20 text-right flex flex-col justify-between gap-1.5 transition-all cursor-pointer"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="text-[12.5px] font-black text-base-content line-clamp-1">
-                        {toPersianCourseName(c.name)}
-                      </span>
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-base-500/25 text-neutral shrink-0">
-                        {toFaDigits(c.units)} واحد
-                      </span>
-                    </div>
-                    {c.isEquivalent && (
-                      <span className="text-[9.5px] font-bold px-1.5 py-0.2 rounded-md bg-accent-soft text-accent flex items-center gap-1 w-fit">
-                        <Sparkles className="w-2.5 h-2.5 shrink-0" />
-                        <span className="truncate max-w-[200px]">معادل: {toPersianCourseName(c.equivInfo?.targetName || 'تطبیقی')}</span>
-                      </span>
-                    )}
-                    <div className="flex items-center justify-between text-[10.5px] text-neutral pt-1 border-t border-base-500/15">
-                      <span className="font-bold">{c.category || 'درس دانشگاهی'}</span>
-                      <span
-                        className={`font-bold px-2 py-0.5 rounded-md ${
-                          c.status === 'passed'
-                            ? 'bg-success-soft text-success'
-                            : c.status === 'enrolled'
-                            ? 'bg-accent-soft text-accent'
-                            : c.status === 'available'
-                            ? 'bg-warning-soft text-warning'
-                            : 'bg-base-500/30 text-neutral'
-                        }`}
-                      >
-                        {c.status === 'passed'
-                          ? `پاس (${c.gradeDisplay})`
-                          : c.status === 'enrolled'
-                          ? 'در حال اخذ'
-                          : c.status === 'available'
-                          ? 'مجاز ⭐'
-                          : 'قفل 🔒'}
-                      </span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            /* نمای سرفصل‌ها و دسته‌بندی‌ها (تطبیق) */
-            <div className="space-y-3">
-              {categories.map((cat) => {
-                const catFiltered = (cat.courses || []).filter(filterCourse);
-                if (catFiltered.length === 0 && (searchQuery || statusFilter !== 'all')) return null;
-
-                return (
-                  <div
-                    key={cat.id || cat.title}
-                    className="sarv-card p-3.5 space-y-2.5 border border-base-500/30"
-                  >
-                    <div className="flex items-center justify-between pb-2 border-b border-base-500/30">
-                      <div>
-                        <h4 className="text-[13.5px] font-black text-base-content">
-                          {cat.title}
-                        </h4>
-                        <p className="text-[10px] text-neutral mt-0.5">
-                          حداقل واحد مصوب: {toFaDigits(cat.minUnits || cat.totalUnits)} واحد
-                        </p>
-                      </div>
-                      <span className="text-[12px] font-black text-accent">
-                        {toFaDigits(cat.passedUnits)} از {toFaDigits(cat.totalUnits)} واحد
-                      </span>
-                    </div>
-
-                    {/* لیست دروس در این سرفصل */}
-                    <div className="space-y-1.5">
-                      {catFiltered.map((c) => (
-                        <button
-                          key={c.code || c.name}
-                          type="button"
-                          onClick={() => setSelectedCourse(c)}
-                          className="w-full p-2.5 rounded-xl bg-base-500/15 hover:bg-base-500/25 border border-base-500/20 text-right flex items-center justify-between gap-2 transition-all cursor-pointer"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-[12px] font-bold text-base-content truncate">
-                              {toPersianCourseName(c.name)}
-                            </p>
-                            <p className="text-[10px] text-neutral mt-0.5">
-                              {c.code ? `کد ${toFaDigits(c.code)}` : ''} · {toFaDigits(c.units)} واحد
-                            </p>
-                            {c.isEquivalent && (
-                              <span className="text-[9.5px] font-bold px-1.5 py-0.2 rounded-md bg-accent-soft text-accent flex items-center gap-1 w-fit mt-0.5">
-                                <Sparkles className="w-2.5 h-2.5 shrink-0" />
-                                <span className="truncate max-w-[200px]">معادل: {toPersianCourseName(c.equivInfo?.targetName || 'تطبیقی')}</span>
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="shrink-0 flex items-center gap-1.5">
-                            <span
-                              className={`text-[10.5px] font-bold px-2 py-0.5 rounded-md ${
-                                c.status === 'passed'
-                                  ? 'bg-success-soft text-success'
-                                  : c.status === 'enrolled'
-                                  ? 'bg-accent-soft text-accent'
-                                  : c.status === 'available'
-                                  ? 'bg-warning-soft text-warning'
-                                  : 'bg-base-500/30 text-neutral'
-                              }`}
-                            >
-                              {c.status === 'passed'
-                                ? `پاس (${c.gradeDisplay})`
-                                : c.status === 'enrolled'
-                                ? 'جاری'
-                                : c.status === 'available'
-                                ? 'مجاز ⭐'
-                                : 'قفل 🔒'}
-                            </span>
-                            <ChevronLeft className="w-3.5 h-3.5 text-neutral" />
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
             </div>
           )}
         </div>
 
-        {/* ۵. شیت/مودال جزئیات درس و پیش‌نیازها */}
+        {/* ۲. بدنه اصلی اسکرول‌پذیر */}
+        <div className="overflow-y-auto flex-1 py-3 space-y-3.5 pr-0.5 no-scrollbar">
+          {/* بنر حالت What-If یا Fallback دانشگاه‌ها */}
+          {simMode === 'whatIfNextTerm' && (
+            <div className="p-2.5 rounded-2xl bg-primary-soft border border-primary/35 flex items-center gap-2 text-[11px] text-primary font-bold">
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span>
+                شبیه‌ساز ترم بعد فعال است: دروس در حال اخذ این ترم به‌صورت فرضی «پاس» در نظر گرفته شده‌اند ({toFaDigits(assumedPassedUnits)} واحد فرضی) و پیش‌نیازهای ترم بعدی بازمحاسبه شدند.
+              </span>
+            </div>
+          )}
+
+          {!isEmptyChart && fallbackMode === FALLBACK_MODES.REPORT_284_ONLY && (
+            <div className="p-2.5 rounded-2xl bg-base-500/20 border border-warning/40 flex items-center gap-2 text-[11px] text-base-content">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-warning" />
+              <span>
+                قوانین پیش‌نیاز و هم‌نیاز (گزارش ۱۰۷) هنوز همگام‌سازی نشده یا در سامانه این دانشگاه در دسترس نیست؛ چارت بر اساس سرفصل‌های ۲۸۴ نمایش داده می‌شود.
+              </span>
+            </div>
+          )}
+
+          {!isEmptyChart && missingFaculties.length > 0 && fallbackMode === FALLBACK_MODES.FULL_DYNAMIC && (
+            <div className="p-2 rounded-xl bg-base-500/15 border border-base-500/30 flex items-center justify-between gap-2 text-[10.5px] text-neutral">
+              <span>
+                قوانین دانشکده‌های ({toFaDigits(missingFaculties.join('، '))}) هنوز کش نشده‌اند.
+              </span>
+              <button
+                type="button"
+                onClick={handleRefresh107}
+                className="text-primary font-bold cursor-pointer shrink-0"
+              >
+                دریافت
+              </button>
+            </div>
+          )}
+
+          {fallbackMode === FALLBACK_MODES.TRANSCRIPT_STATS_ONLY && !isEmptyChart && (
+            <div className="p-2.5 rounded-2xl bg-base-500/20 border border-base-500/35 flex items-center gap-2 text-[11px] text-neutral">
+              <Info className="w-4 h-4 shrink-0 text-primary" />
+              <span>
+                گزارش‌های ۲۸۴ و ۱۰۷ برای این سامانه در دسترس نیستند؛ سوابق کارنامه و آمار واحدها نمایش داده می‌شود.
+              </span>
+            </div>
+          )}
+
+          {/* حالت خالی برای کاربر وب بدون داده */}
+          {isEmptyChart ? (
+            <div className="p-6 rounded-3xl bg-base-500/15 border border-base-500/30 text-center space-y-3">
+              <GraduationCap className="w-10 h-10 text-primary mx-auto opacity-85" />
+              <div className="space-y-1">
+                <h4 className="text-[14px] font-black text-base-content">
+                  چارت این رشته هنوز بارگذاری نشده است
+                </h4>
+                <p className="text-[11.5px] text-neutral max-w-md mx-auto leading-relaxed">
+                  اگر از نسخه وب بدون افزونه استفاده می‌کنید، می‌توانید قالب بی‌نام چارت رشته‌تان را ایمپورت کنید و دروس پاس‌شده را تیک بزنید، یا به‌صورت دستی دروس را اضافه کنید.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => templateInputRef.current?.click()}
+                  className="px-4 py-2 rounded-xl bg-primary text-primary-content text-[11.5px] font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>ایمپورت قالب بی‌نام چارت (JSON)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAddCustomCourse('')}
+                  className="px-4 py-2 rounded-xl bg-base-500/30 text-base-content border border-base-500/40 text-[11.5px] font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>افزودن درس دستی</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* کارت پیشرفت کل و کنترل بازگشت تغییرات دستی */}
+              <div className="sarv-card p-3.5 bg-accent-soft/20 border border-accent/25">
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center gap-2">
+                    <GraduationCap className="w-4.5 h-4.5 text-accent" />
+                    <span className="text-[12.5px] font-black text-base-content">
+                      پیشرفت کل چارت
+                    </span>
+                    {meta?.hasManualOverrides && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetOpen(true)}
+                        className="text-[9.5px] font-bold px-2 py-0.5 rounded-lg bg-base text-accent border border-accent/35 flex items-center gap-1 cursor-pointer"
+                      >
+                        <RotateCcw className="w-2.5 h-2.5" />
+                        <span>بازگردانی دستی‌ها</span>
+                      </button>
+                    )}
+                  </div>
+                  <span className="text-[13.5px] font-black text-accent font-mono">
+                    {toFaDigits(progressPercent)}٪
+                  </span>
+                </div>
+
+                <div className="h-2.5 rounded-full bg-base-500/35 overflow-hidden p-0.5">
+                  <div
+                    className="h-full rounded-full bg-primary transition-all duration-500"
+                    style={{ width: `${Math.max(4, Math.min(100, progressPercent))}%` }}
+                  />
+                </div>
+
+                <div className="grid grid-cols-4 gap-1.5 mt-2.5 text-center">
+                  <div className="rounded-xl p-2 bg-base/75 border border-base-500/20">
+                    <span className="text-[9.5px] text-neutral block">پاس‌شده</span>
+                    <p className="text-[13.5px] font-black text-success mt-0.5">
+                      {toFaDigits(passedCredits)}
+                      {assumedPassedUnits > 0 && (
+                        <span className="text-[9px] text-primary mr-1">(+{toFaDigits(assumedPassedUnits)})</span>
+                      )}
+                    </p>
+                  </div>
+                  <div className="rounded-xl p-2 bg-base/75 border border-base-500/20">
+                    <span className="text-[9.5px] text-neutral block">ترم جاری</span>
+                    <p className="text-[13.5px] font-black text-accent mt-0.5">
+                      {toFaDigits(enrolledCredits)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl p-2 bg-base/75 border border-base-500/20">
+                    <span className="text-[9.5px] text-neutral block">آماده انتخاب</span>
+                    <p className="text-[13.5px] font-black text-primary mt-0.5">
+                      {toFaDigits(readyForRegCount)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl p-2 bg-base/75 border border-base-500/20">
+                    <span className="text-[9.5px] text-neutral block">باقیمانده</span>
+                    <p className="text-[13.5px] font-black text-base-content mt-0.5">
+                      {toFaDigits(remainingCredits)}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* ۳. ناوبری ۴ تب اصلی */}
+              <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-base-500/20 border border-base-500/30">
+                {[
+                  { id: 'categories', label: 'سرفصل‌های ۲۸۴', icon: Layers },
+                  { id: 'registration', label: `انتخاب واحد (${toFaDigits(readyForRegCount)})`, icon: ListChecks },
+                  { id: 'all', label: 'همه دروس', icon: BookOpenCheck },
+                  { id: 'graph', label: 'گراف DAG', icon: Network },
+                ].map((tab) => {
+                  const Icon = tab.icon;
+                  const isAct = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`py-2 px-1 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-all ${
+                        isAct
+                          ? 'bg-primary text-primary-content shadow-xs'
+                          : 'text-neutral hover:text-base-content'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* محتوای تب‌ها */}
+              {activeTab === 'graph' && (
+                <CurriculumGraphView
+                  graph={graph}
+                  coursesByCode={coursesByCode}
+                  allCourses={allCourses}
+                  categories={categories}
+                  onSelectCourseDetails={(c) => setSelectedCourseCode(c.code)}
+                />
+              )}
+
+              {activeTab === 'categories' && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-neutral">
+                      سرفصل‌های مصوب ۲۸۴ و وضعیت تکمیل واحدها
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openAddCustomCourse('')}
+                      className="px-2.5 py-1 rounded-xl bg-primary-soft text-primary border border-primary/30 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>افزودن درس دستی</span>
+                    </button>
+                  </div>
+
+                  {categories.map((cat, idx) => {
+                    const catId = cat.id || cat.name || String(idx);
+                    const isExpanded = expandedCatIds[catId] ?? !cat.isOutside;
+                    const maxU = cat.maxUnits || cat.minUnits || 0;
+                    const pct = maxU > 0 ? Math.min(100, Math.round(((cat.passedUnits || 0) / maxU) * 100)) : 0;
+
+                    return (
+                      <div key={catId} className="rounded-2xl bg-base-500/15 border border-base-500/30 overflow-hidden">
+                        <div className="p-3 flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedCatIds((p) => ({ ...p, [catId]: !isExpanded }))}
+                            className="flex-1 text-right flex items-center gap-2 min-w-0 cursor-pointer"
+                          >
+                            <ChevronDown
+                              className={`w-4 h-4 text-neutral shrink-0 transition-transform ${
+                                isExpanded ? 'rotate-180' : ''
+                              }`}
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-[12.5px] font-black text-base-content truncate">
+                                  {cat.name || cat.title}
+                                </span>
+                                {cat.isElectivePoolOnly && (
+                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-accent-soft text-accent">
+                                    استخر دانشکده {cat.pinnedUnits > 0 ? `(${toFaDigits(cat.pinnedUnits)} و پین)` : ''}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[10px] text-neutral mt-0.5">
+                                {toFaDigits(cat.passedUnits || 0)} از {toFaDigits(cat.minUnits || 0)}
+                                {cat.maxUnits > cat.minUnits ? ` تا ${toFaDigits(cat.maxUnits)}` : ''} واحد
+                                {' · '}
+                                {toFaDigits(cat.passedCourses || 0)} از {toFaDigits(cat.minCourses || 0)} درس
+                              </p>
+                            </div>
+                          </button>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-[11px] font-black text-primary font-mono">
+                              {toFaDigits(pct)}٪
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => openAddCustomCourse(cat.name)}
+                              className="w-7 h-7 rounded-xl bg-base-500/25 hover:bg-primary-soft text-neutral hover:text-primary grid place-items-center cursor-pointer"
+                              title="افزودن درس دستی به این سرفصل"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {isExpanded && (
+                          <div className="px-3 pb-3 space-y-1.5 border-t border-base-500/20 pt-2">
+                            {cat.isElectivePoolOnly && cat.courses.length === 0 ? (
+                              <div className="p-2.5 rounded-xl bg-base/70 border border-base-500/25 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                <span className="text-neutral">
+                                  این سرفصل در گزارش ۲۸۴ فهرست ثابت ندارد؛ دروس مجاز آن در استخر انتخابی دانشکده موجود است.
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveTab('registration')}
+                                  className="px-2.5 py-1 rounded-lg bg-primary text-primary-content font-bold cursor-pointer"
+                                >
+                                  مشاهده استخر اختیاری ({toFaDigits(electivePool.length)})
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                {(cat.courses || []).map((c) => {
+                                  const st = c.eligibilityStatus || c.status;
+                                  const stMeta = STATUS_BADGE_MAP[st] || STATUS_BADGE_MAP[ELIGIBILITY_STATUS.LOCKED];
+                                  return (
+                                    <button
+                                      key={c.code}
+                                      type="button"
+                                      onClick={() => setSelectedCourseCode(c.code)}
+                                      className="p-2.5 rounded-xl bg-base/80 hover:bg-base border border-base-500/25 text-right flex flex-col gap-1 cursor-pointer transition-all"
+                                    >
+                                      <div className="flex items-start justify-between gap-2">
+                                        <span className="text-[11.5px] font-black text-base-content line-clamp-1">
+                                          {toPersianCourseName(c.name)}
+                                        </span>
+                                        <span className="text-[9.5px] font-bold text-neutral shrink-0">
+                                          {toFaDigits(c.units)} و
+                                        </span>
+                                      </div>
+                                      <div className="flex items-center justify-between gap-1 text-[9.5px]">
+                                        <span className={`px-1.5 py-0.5 rounded font-bold ${stMeta.cls}`}>
+                                          {c.assumedPassed ? 'فرضی ترم بعد' : stMeta.label}
+                                        </span>
+                                        <div className="flex items-center gap-1">
+                                          {c.isManualOverride && (
+                                            <span className="px-1.5 py-0.5 rounded bg-accent-soft text-accent font-bold">
+                                              دستی
+                                            </span>
+                                          )}
+                                          {c.equivInfo && (
+                                            <span className="px-1.5 py-0.5 rounded bg-primary-soft text-primary font-bold">
+                                              معادل
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {/* دروس خارج از برنامه / انتخابی خارج سرفصل */}
+                  {outsideProgramCourses.length > 0 && (
+                    <div className="rounded-2xl bg-base-500/15 border border-base-500/30 p-3 space-y-2">
+                      <h4 className="text-[12px] font-black text-base-content">
+                        دروس انتخابی و خارج از ردیف ثابت ({toFaDigits(outsideProgramCourses.length)})
+                      </h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {outsideProgramCourses.map((c) => {
+                          const st = c.eligibilityStatus || c.status;
+                          const stMeta = STATUS_BADGE_MAP[st] || STATUS_BADGE_MAP[ELIGIBILITY_STATUS.PASSED];
+                          return (
+                            <button
+                              key={c.code}
+                              type="button"
+                              onClick={() => setSelectedCourseCode(c.code)}
+                              className="p-2.5 rounded-xl bg-base/75 border border-base-500/25 text-right flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-[11px] font-bold text-base-content truncate">
+                                  {toPersianCourseName(c.name)}
+                                </p>
+                                <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] font-bold ${stMeta.cls}`}>
+                                  {c.assumedPassed ? 'فرضی ترم بعد' : stMeta.label}
+                                </span>
+                              </div>
+                              <span className="text-[10px] text-neutral shrink-0">
+                                {toFaDigits(c.units)} واحد
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeTab === 'registration' && (
+                <div className="space-y-3">
+                  {/* دروس در حال اخذ ترم جاری */}
+                  {eligibilityBuckets.enrolled.length > 0 && (
+                    <div className="rounded-2xl bg-accent-soft/15 border border-accent/30 p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <h4 className="text-[12px] font-black text-base-content">
+                          دروس در حال اخذ این ترم ({toFaDigits(eligibilityBuckets.enrolled.length)} درس · {toFaDigits(enrolledCredits)} واحد)
+                        </h4>
+                        <span className="text-[9.5px] px-2 py-0.5 rounded-lg bg-accent-soft text-accent font-bold">
+                          ترم جاری
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {eligibilityBuckets.enrolled.map((c) => (
+                          <button
+                            key={c.code}
+                            type="button"
+                            onClick={() => setSelectedCourseCode(c.code)}
+                            className="p-2 rounded-xl bg-base/80 hover:bg-base border border-accent/25 text-right flex items-center justify-between gap-2 cursor-pointer"
+                          >
+                            <span className="text-[11px] font-bold text-base-content truncate">
+                              {toPersianCourseName(c.name)}
+                            </span>
+                            <span className="text-[9.5px] font-bold text-neutral shrink-0">
+                              {toFaDigits(c.units)} و
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* گروه‌های اولویت‌دار انتخاب واحد */}
+                  {[
+                    {
+                      title: 'قابل اخذ قطعی در ترم انتخاب واحد',
+                      list: eligibilityBuckets.available,
+                      badgeCls: 'bg-primary-soft text-primary',
+                      subText: (c) => (c.overriddenNone ? 'دارای مصوبه معافیت پیش‌نیاز (۱۰۷)' : 'تمامی پیش‌نیازها پاس شده'),
+                    },
+                    {
+                      title: 'قابل اخذ همراه با هم‌نیاز',
+                      list: eligibilityBuckets.availableWithCoreq,
+                      badgeCls: 'bg-base-500/30 text-base-content',
+                      subText: (c) =>
+                        `هم‌نیاز الزامی: ${(c.requiredCoreqs || [])
+                          .map((rc) => coursesByCode[rc]?.name || rc)
+                          .join('، ')}`,
+                    },
+                    {
+                      title: 'قابل اخذ با هم‌نیازی درس ردی گذشته',
+                      list: eligibilityBuckets.availableViaFailedPrereq,
+                      badgeCls: 'bg-base-500/30 text-warning',
+                      subText: (c) =>
+                        `هم‌نیاز با درس افتاده: ${(c.requiredFailedPrereqCoreqs || [])
+                          .map((rc) => coursesByCode[rc]?.name || rc)
+                          .join('، ')}`,
+                    },
+                    {
+                      title: 'دروس دارای تداخل متضاد',
+                      list: eligibilityBuckets.conflicted,
+                      badgeCls: 'bg-base-500/30 text-danger',
+                      subText: (c) =>
+                        `متضاد با: ${(c.conflictsWith || []).map((x) => x.name || x.code).join('، ')}`,
+                    },
+                  ]
+                    .filter((grp) => grp.list.length > 0)
+                    .map((grp) => (
+                      <div key={grp.title} className="space-y-1.5">
+                        <h4 className="text-[12px] font-black text-base-content flex items-center justify-between">
+                          <span>{grp.title}</span>
+                          <span className={`text-[10px] px-2 py-0.5 rounded-lg font-bold ${grp.badgeCls}`}>
+                            {toFaDigits(grp.list.length)} درس
+                          </span>
+                        </h4>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {grp.list.map((c) => (
+                            <button
+                              key={c.code}
+                              type="button"
+                              onClick={() => setSelectedCourseCode(c.code)}
+                              className="p-2.5 rounded-xl bg-base-500/15 hover:bg-base-500/25 border border-base-500/25 text-right flex flex-col gap-1 cursor-pointer"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="text-[11.5px] font-black text-base-content truncate">
+                                  {toPersianCourseName(c.name)}
+                                </span>
+                                <span className="text-[9.5px] font-bold text-neutral shrink-0">
+                                  {toFaDigits(c.units)} و
+                                </span>
+                              </div>
+                              <span className="text-[10px] text-neutral line-clamp-1">
+                                {toPersianCourseName(grp.subText(c))}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+
+                  {/* استخر دروس تخصصی انتخابی دانشکده (۱۰۷) */}
+                  <div className="rounded-2xl bg-base-500/15 border border-accent/30 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-[12px] font-black text-base-content">
+                          استخر دروس تخصصی انتخابی دانشکده ({toFaDigits(electivePool.length)})
+                        </h4>
+                        {emptyElectiveCategory && (
+                          <p className="text-[10px] text-neutral mt-0.5">
+                            نیاز سرفصل انتخابی: {toFaDigits(emptyElectiveCategory.remainingMinUnits)} واحد باقیمانده
+                            {pinnedElectives.length > 0 && (
+                              <span className="text-accent font-bold mr-1">
+                                · {toFaDigits(pinnedElectives.reduce((s, p) => s + (p.units || 0), 0))} واحد پین‌شده
+                              </span>
+                            )}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openAddCustomCourse(emptyElectiveCategory?.name || '')}
+                        className="px-2 py-1 rounded-lg bg-accent-soft text-accent text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>درس دستی</span>
+                      </button>
+                    </div>
+
+                    {electivePool.length === 0 ? (
+                      <p className="text-[11px] text-neutral">
+                        در کاتالوگ کش‌شده فعلی درس تخصصی انتخابی بازی یافت نشد (برای دریافت استخر دانشکده دکمه «به‌روزرسانی ۱۰۷» را بزنید).
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[260px] overflow-y-auto pr-0.5 no-scrollbar">
+                        {electivePool.map((el) => {
+                          const stMeta = STATUS_BADGE_MAP[el.status] || STATUS_BADGE_MAP[ELIGIBILITY_STATUS.LOCKED];
+                          return (
+                            <div
+                              key={el.code}
+                              className={`p-2 rounded-xl border flex items-center justify-between gap-2 ${
+                                el.isPinnedElective
+                                  ? 'bg-accent-soft/40 border-accent/45'
+                                  : 'bg-base/75 border-base-500/25'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setSelectedCourseCode(el.code)}
+                                className="min-w-0 flex-1 text-right cursor-pointer"
+                              >
+                                <p className="text-[11px] font-black text-base-content truncate">
+                                  {toPersianCourseName(el.name)}
+                                </p>
+                                <div className="flex items-center gap-1.5 text-[9.5px] mt-0.5">
+                                  <span className={`px-1.5 py-0.5 rounded font-bold ${stMeta.cls}`}>
+                                    {stMeta.label}
+                                  </span>
+                                  <span className="text-neutral">{toFaDigits(el.units)} و</span>
+                                </div>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => togglePinnedElective(el.code)}
+                                title={el.isPinnedElective ? 'برداشتن از سرفصل انتخابی' : 'پین کردن برای سرفصل انتخابی'}
+                                className={`w-7 h-7 rounded-lg grid place-items-center shrink-0 cursor-pointer ${
+                                  el.isPinnedElective
+                                    ? 'bg-accent text-accent-content'
+                                    : 'bg-base-500/25 text-neutral hover:text-base-content'
+                                }`}
+                              >
+                                {el.isPinnedElective ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* دروس قفل مرتب بر اساس نزدیک‌ترین مسیر باز شدن */}
+                  {eligibilityBuckets.locked.length > 0 && (
+                    <div className="space-y-1.5">
+                      <h4 className="text-[12px] font-black text-base-content">
+                        دروس قفل‌شده (مرتب بر اساس کمترین پیش‌نیاز باقیمانده)
+                      </h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {[...eligibilityBuckets.locked]
+                          .sort(
+                            (a, b) =>
+                              (a.lockInfo?.fastestPathMissingCount || 99) -
+                              (b.lockInfo?.fastestPathMissingCount || 99),
+                          )
+                          .map((c) => (
+                            <button
+                              key={c.code}
+                              type="button"
+                              onClick={() => setSelectedCourseCode(c.code)}
+                              className="p-2.5 rounded-xl bg-base-500/15 border border-base-500/25 text-right flex flex-col gap-1 cursor-pointer"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="text-[11px] font-bold text-base-content truncate">
+                                  {toPersianCourseName(c.name)}
+                                </span>
+                                <span className="text-[9px] font-bold text-neutral shrink-0">
+                                  {c.lockInfo?.rulesUnavailable
+                                    ? 'بدون ۱۰۷'
+                                    : `${toFaDigits(c.lockInfo?.fastestPathMissingCount || 0)} شرط مانده`}
+                                </span>
+                              </div>
+                              {!c.lockInfo?.rulesUnavailable && c.lockInfo?.fastestPath?.length > 0 && (
+                                <span className="text-[9.5px] text-neutral truncate">
+                                  سریع‌ترین مسیر: {c.lockInfo.fastestPath.map((m) => m.name || m.code).join(' و ')}
+                                </span>
+                              )}
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeTab === 'all' && (
+                <div className="space-y-2.5">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 absolute right-3 top-1/2 -translate-y-1/2 text-neutral" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="جستجو در نام، کد درس یا معادل..."
+                      className="w-full pl-3 pr-8 py-2 rounded-xl bg-base-500/20 border border-base-500/30 text-[11.5px] text-base-content placeholder-neutral focus:outline-none focus:border-primary"
+                    />
+                  </div>
+
+                  <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar text-[10.5px]">
+                    {[
+                      { id: 'all', label: 'همه' },
+                      { id: 'available', label: `قطعی (${toFaDigits(eligibilityBuckets.available.length)})` },
+                      {
+                        id: 'coreq_or_fail',
+                        label: `هم‌نیاز/ردی (${toFaDigits(
+                          eligibilityBuckets.availableWithCoreq.length +
+                            eligibilityBuckets.availableViaFailedPrereq.length,
+                        )})`,
+                      },
+                      { id: 'passed', label: `پاس (${toFaDigits(passedCount)})` },
+                      { id: 'enrolled', label: `جاری (${toFaDigits(eligibilityBuckets.enrolled.length)})` },
+                      { id: 'conflicted', label: `متضاد (${toFaDigits(eligibilityBuckets.conflicted.length)})` },
+                      { id: 'locked', label: `قفل (${toFaDigits(lockedCount)})` },
+                      { id: 'equivalent', label: 'معادل‌دار' },
+                      { id: 'manual', label: 'ویرایش دستی' },
+                    ].map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setStatusFilter(f.id)}
+                        className={`px-2.5 py-1 rounded-xl whitespace-nowrap font-bold cursor-pointer ${
+                          statusFilter === f.id
+                            ? 'bg-accent text-accent-content'
+                            : 'bg-base-500/20 text-neutral hover:text-base-content'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {allCourses.filter(filterCourse).map((c) => {
+                      const st = c.eligibilityStatus || c.status;
+                      const stMeta = STATUS_BADGE_MAP[st] || STATUS_BADGE_MAP[ELIGIBILITY_STATUS.LOCKED];
+                      return (
+                        <button
+                          key={c.code}
+                          type="button"
+                          onClick={() => setSelectedCourseCode(c.code)}
+                          className="p-3 rounded-2xl bg-base-500/15 hover:bg-base-500/25 border border-base-500/20 text-right flex flex-col justify-between gap-1.5 cursor-pointer"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="text-[12px] font-black text-base-content line-clamp-1">
+                              {toPersianCourseName(c.name)}
+                            </span>
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-base-500/25 text-neutral shrink-0">
+                              {toFaDigits(c.units)} و
+                            </span>
+                          </div>
+                          {c.prereqDisplay && (
+                            <p className="text-[10px] text-neutral line-clamp-1">
+                              پیش‌نیاز: {toPersianCourseName(c.prereqDisplay)}
+                            </p>
+                          )}
+                          <div className="flex items-center justify-between text-[10px] pt-1 border-t border-base-500/15">
+                            <span className="text-neutral truncate">{c.category}</span>
+                            <span className={`px-1.5 py-0.5 rounded font-bold ${stMeta.cls}`}>
+                              {c.assumedPassed ? 'فرضی ترم بعد' : stMeta.label}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* ۴. کشوی بازرس درس (Course Inspector Drawer) */}
         <AnimatePresence>
           {selectedCourse && (
-            <div className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4">
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                onClick={() => setSelectedCourse(null)}
+                onClick={() => setSelectedCourseCode(null)}
                 className="absolute inset-0 bg-black/75 backdrop-blur-sm"
               />
-
               <motion.div
-                initial={{ y: '100%', opacity: 0 }}
+                initial={{ y: '100%', opacity: 0.4 }}
                 animate={{ y: 0, opacity: 1 }}
-                exit={{ y: '100%', opacity: 0 }}
-                transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-                className="relative z-10 w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-5 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto"
+                exit={{ y: '100%', opacity: 0.4 }}
+                transition={{ type: 'spring', damping: 28, stiffness: 310 }}
+                className="relative z-10 w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 shadow-2xl max-h-[86vh] flex flex-col space-y-3"
               >
-                {/* هدر درس */}
-                <div className="flex items-start justify-between pb-3 border-b border-base-500/30">
+                <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-base-500/30 shrink-0">
                   <div className="min-w-0">
-                    <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-md bg-accent-soft text-accent mb-1 inline-block">
-                      {selectedCourse.category || 'درس دانشگاهی'} · {toFaDigits(selectedCourse.units)} واحد
-                    </span>
-                    <h3 className="text-[16px] font-black text-base-content mt-1">
+                    <h4 className="text-[14px] font-black text-base-content truncate">
                       {toPersianCourseName(selectedCourse.name)}
-                    </h3>
-                    <p className="text-[11px] text-neutral mt-0.5">
-                      کد درس: {toFaDigits(selectedCourse.code || 'ـ')} · {toFaDigits(selectedCourse.units)} واحد
+                    </h4>
+                    <p className="text-[10.5px] text-neutral mt-0.5">
+                      کد {toFaDigits(selectedCourse.code)} · {toFaDigits(selectedCourse.units)} واحد · {selectedCourse.category}
                     </p>
                   </div>
                   <button
                     type="button"
-                    onClick={() => setSelectedCourse(null)}
-                    className="w-8 h-8 rounded-full bg-base-500/30 text-neutral hover:text-base-content grid place-items-center"
+                    onClick={() => setSelectedCourseCode(null)}
+                    className="w-7 h-7 rounded-full bg-base-500/30 text-neutral hover:text-base-content grid place-items-center cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
 
-                {/* وضعیت فعلی دانشجو در این درس */}
-                <div className="p-3 rounded-2xl bg-base-500/20 border border-base-500/30 flex items-center justify-between">
-                  <span className="text-[12px] font-bold text-neutral">وضعیت شما:</span>
-                  <span
-                    className={`text-[12px] font-black px-2.5 py-1 rounded-xl ${
-                      selectedCourse.status === 'passed'
-                        ? 'bg-success text-success-content'
-                        : selectedCourse.status === 'enrolled'
-                        ? 'bg-accent text-accent-content'
-                        : selectedCourse.status === 'available'
-                        ? 'bg-warning text-warning-content'
-                        : 'bg-base-500/50 text-neutral'
-                    }`}
-                  >
-                    {selectedCourse.status === 'passed'
-                      ? `پاس‌شده با نمره ${selectedCourse.gradeDisplay || 'قبول'}`
-                      : selectedCourse.status === 'enrolled'
-                      ? 'در حال اخذ در ترم جاری'
-                      : selectedCourse.status === 'available'
-                      ? 'مجاز به اخذ در ترم بعد ⭐'
-                      : 'قفل — نیاز به پاس کردن پیش‌نیاز 🔒'}
-                  </span>
-                </div>
+                <div className="overflow-y-auto flex-1 space-y-3 pr-0.5 no-scrollbar">
+                  {/* کنترل ویرایش دستی غیرمخرب وضعیت */}
+                  <div className="p-2.5 rounded-2xl bg-base-500/15 border border-base-500/25 space-y-2">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-base-content">تغییر وضعیت دستی (غیرمخرب):</span>
+                      {selectedCourse.isManualOverride && (
+                        <span className="text-[10px] font-bold text-accent">
+                          رسمی: {STATUS_BADGE_MAP[selectedCourse.officialStatus]?.label || selectedCourse.officialStatus}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 text-[10.5px]">
+                      <button
+                        type="button"
+                        onClick={() => setCourseStatusOverride(selectedCourse.code, 'passed')}
+                        className={`px-2.5 py-1 rounded-xl font-bold cursor-pointer border ${
+                          selectedCourse.isManualOverride && selectedCourse.eligibilityStatus === ELIGIBILITY_STATUS.PASSED
+                            ? 'bg-success text-success-content border-success'
+                            : 'bg-base text-base-content border-base-500/30'
+                        }`}
+                      >
+                        ✓ تیک پاس‌شده
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCourseStatusOverride(selectedCourse.code, 'enrolled')}
+                        className={`px-2.5 py-1 rounded-xl font-bold cursor-pointer border ${
+                          selectedCourse.isManualOverride && selectedCourse.eligibilityStatus === ELIGIBILITY_STATUS.ENROLLED
+                            ? 'bg-accent text-accent-content border-accent'
+                            : 'bg-base text-base-content border-base-500/30'
+                        }`}
+                      >
+                        ⏳ در حال اخذ
+                      </button>
+                      {selectedCourse.isManualOverride && !selectedCourse.isCustomManualCourse && (
+                        <button
+                          type="button"
+                          onClick={() => clearCourseStatusOverride(selectedCourse.code)}
+                          className="px-2.5 py-1 rounded-xl bg-base-500/25 text-neutral hover:text-base-content font-bold cursor-pointer"
+                        >
+                          ↺ بازگشت به خودکار
+                        </button>
+                      )}
+                      {selectedCourse.isCustomManualCourse && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            removeCustomCurriculumCourse(selectedCourse.code);
+                            setSelectedCourseCode(null);
+                            showNotice('درس دستی حذف شد ✓', 'info');
+                          }}
+                          className="px-2.5 py-1 rounded-xl bg-base-500/25 text-danger font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>حذف درس دستی</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
 
-                {/* بخش تطبیق و معادل‌سازی درس */}
-                <div className="p-3.5 rounded-2xl bg-base-500/15 border border-base-500/25 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[12px] font-black text-base-content flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-accent" />
-                      وضعیت تطبیق و معادل‌سازی واحد
-                    </span>
-                    {selectedCourse.isEquivalent && (
-                      <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-accent/20 text-accent">
-                        {selectedCourse.equivSource === 'manual' ? 'تطبیق دستی کاربر' : 'تطبیق رسمی بهستان'}
-                      </span>
+                  {/* سوابق واقعی درس */}
+                  <div className="space-y-1">
+                    <h5 className="text-[11.5px] font-black text-base-content">سابقه در کارنامه و ترم جاری</h5>
+                    {selectedCourse.historySummary?.attempts?.length > 0 ? (
+                      <div className="space-y-1">
+                        {selectedCourse.historySummary.attempts.map((att, ai) => (
+                          <div
+                            key={ai}
+                            className="p-2 rounded-xl bg-base-500/15 border border-base-500/20 flex items-center justify-between text-[10.5px]"
+                          >
+                            <span className="font-bold text-base-content">
+                              ترم {toFaDigits(att.termId || 'نامشخص')}
+                            </span>
+                            <span className="text-neutral">
+                              {att.status === 'passed' && `قبول (${att.grade != null ? toFaDigits(att.grade) : 'پاس'})`}
+                              {att.status === 'failed' && `مردود واقعی (${att.grade != null ? toFaDigits(att.grade) : 'رد'})`}
+                              {att.status === 'dropped' && 'حذف اضطراری / حذفی'}
+                              {att.status === 'enrolled' && 'در حال اخذ ترم جاری'}
+                              {att.status === 'pending' && 'در انتظار / لیست انتظار'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[10.5px] text-neutral bg-base-500/10 p-2 rounded-xl">
+                        سابقه‌ای در کارنامه رسمی برای این درس یا معادل‌هایش ثبت نشده است.
+                      </p>
                     )}
                   </div>
 
-                  {selectedCourse.isEquivalent ? (
-                    <div className="space-y-2">
-                      <div className="p-2.5 rounded-xl bg-accent-soft/30 border border-accent/25 text-right">
-                        <span className="text-[10px] text-neutral block font-medium">معادل‌شده با درس:</span>
-                        <p className="text-[12.5px] font-black text-accent mt-0.5">
-                          {toPersianCourseName(selectedCourse.equivInfo?.targetName || 'درس تطبیقی')}
-                        </p>
-                        {selectedCourse.equivInfo?.targetCode && (
-                          <p className="text-[10px] text-neutral mt-0.5">
-                            کد درس گذرانده: {toFaDigits(selectedCourse.equivInfo.targetCode)}
-                          </p>
-                        )}
+                  {/* شاخه‌های منطقی پیش‌نیاز DNF */}
+                  <div className="space-y-1.5">
+                    <h5 className="text-[11.5px] font-black text-base-content flex items-center justify-between">
+                      <span>شرایط پیش‌نیاز (منطق OR از AND)</span>
+                      {selectedCourse.overriddenNone && (
+                        <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-success-soft text-success">
+                          معافیت صریح نظام
+                        </span>
+                      )}
+                    </h5>
+                    {(selectedCourse.prereqDnf || []).length === 0 ? (
+                      <p className="text-[10.5px] text-neutral bg-base-500/10 p-2 rounded-xl">
+                        {selectedCourse.overriddenNone
+                          ? 'مطابق گزارش ۱۰۷، این درس برای نظام شما فاقد پیش‌نیاز اعلام شده است.'
+                          : 'پیش‌نیازی برای این درس ثبت نشده است.'}
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {selectedCourse.prereqDnf.map((cl, bIdx) => (
+                          <div key={bIdx} className="p-2 rounded-xl bg-base-500/15 border border-base-500/25 space-y-1">
+                            {selectedCourse.prereqDnf.length > 1 && (
+                              <span className="text-[9.5px] font-black text-primary block">
+                                شاخه {toFaDigits(bIdx + 1)} (هر کدام از شاخه‌ها کافی است):
+                              </span>
+                            )}
+                            <div className="flex flex-wrap gap-1">
+                              {cl.terms.map((t) => {
+                                const peer = coursesByCode[t.code];
+                                const isMet = peer?.eligibilityStatus === ELIGIBILITY_STATUS.PASSED;
+                                return (
+                                  <span
+                                    key={`${t.code}:${t.mode}`}
+                                    className={`text-[10px] font-bold px-2 py-0.5 rounded-lg border ${
+                                      isMet
+                                        ? 'bg-success-soft text-success border-success/30'
+                                        : 'bg-base text-base-content border-base-500/30'
+                                    }`}
+                                  >
+                                    {toPersianCourseName(peer?.name || t.code)}
+                                    {t.mode === REQUIREMENT_MODE.COREQ && ' (هم‌نیاز)'}
+                                    {t.mode === REQUIREMENT_MODE.COREQ_ON_FAIL && ' (هم‌نیاز با ردی)'}
+                                    {t.mode === REQUIREMENT_MODE.COREQ_ON_PREV_ATTEMPT && ' (هم‌نیاز با اخذ قبلی)'}
+                                    {t.mode === REQUIREMENT_MODE.PASSED_OR_FAILED_IN_PAST && ' (اخذ قبلی)'}
+                                    {t.mode === REQUIREMENT_MODE.STRICT_PASS_NO_WAIVER && ' (کنترل اکید)'}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
                       </div>
+                    )}
+                  </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-0.5">
-                        <button
-                          type="button"
-                          onClick={() => setEquivTargetCourse(selectedCourse)}
-                          className="text-[11px] font-bold text-primary hover:underline flex items-center gap-1 cursor-pointer"
-                        >
-                          <span>تغییر یا انتخاب درس دیگر...</span>
-                        </button>
+                  {/* هم‌نیاز، متضاد و معادل */}
+                  {(selectedCourse.coreqDnf?.length > 0 || selectedCourse.conflicts?.length > 0) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {selectedCourse.coreqDnf?.length > 0 && (
+                        <div className="p-2.5 rounded-xl bg-base-500/15 border border-base-500/25">
+                          <h6 className="text-[10.5px] font-black text-info mb-1">هم‌نیازها</h6>
+                          <p className="text-[10px] text-base-content">
+                            {selectedCourse.coreqDnf
+                              .map((cl) => cl.terms.map((t) => coursesByCode[t.code]?.name || t.code).join(' و '))
+                              .join(' یا ')}
+                          </p>
+                        </div>
+                      )}
+                      {selectedCourse.conflicts?.length > 0 && (
+                        <div className="p-2.5 rounded-xl bg-base-500/15 border border-danger/35">
+                          <h6 className="text-[10.5px] font-black text-danger mb-1">دروس متضاد</h6>
+                          <p className="text-[10px] text-base-content">
+                            {selectedCourse.conflicts.map((xc) => coursesByCode[xc]?.name || xc).join('، ')}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* معادل‌سازی و منبع آن */}
+                  <div className="p-2.5 rounded-xl bg-base-500/15 border border-base-500/25 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <h5 className="text-[11px] font-black text-base-content">معادل‌های درس</h5>
+                      <div className="flex items-center gap-1.5">
                         {selectedCourse.equivSource === 'manual' && (
                           <button
                             type="button"
-                            onClick={() => handleRemoveEquivalence(selectedCourse)}
-                            className="text-[11px] font-bold text-danger hover:underline flex items-center gap-1 cursor-pointer"
+                            onClick={() => removeManualCourseEquivalence(selectedCourse)}
+                            className="text-[10px] font-bold text-danger cursor-pointer"
                           >
-                            <span>حذف معادل‌سازی دستی</span>
+                            حذف معادل دستی
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEquivSearchQuery('');
+                            setEquivTargetCourse(selectedCourse);
+                          }}
+                          className="text-[10px] font-bold text-primary cursor-pointer"
+                        >
+                          + تطبیق دستی
+                        </button>
                       </div>
                     </div>
-                  ) : (
-                    <div className="space-y-1.5">
-                      <p className="text-[10.5px] text-neutral leading-relaxed">
-                        این درس را با کد یا نام دیگری گذرانده‌اید؟ می‌توانید آن را به یکی از دروس کارنامه خود متصل کنید.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setEquivTargetCourse(selectedCourse)}
-                        className="w-full py-2 px-3 rounded-xl bg-accent/15 hover:bg-accent/25 text-accent border border-accent/30 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>معادل‌سازی با یکی از دروس گذرانده‌شده (تطبیق واحد)</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-
-                {/* فهرست پیش‌نیازها با وضعیت قبولی یا مانده */}
-                <div className="space-y-2">
-                  <h4 className="text-[13px] font-black text-base-content flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5 text-accent" />
-                    <span>پیش‌نیازها ({toFaDigits(selectedCourse.prerequisites?.length || 0)})</span>
-                  </h4>
-
-                  {selectedCourse.prerequisites?.length > 0 ? (
-                    <div className="space-y-1.5">
-                      {selectedCourse.prerequisites.map((p, pi) => (
-                        <div
-                          key={pi}
-                          className={`p-2.5 rounded-xl border flex items-center justify-between text-[11.5px] ${
-                            p.isPassed
-                              ? 'bg-success-soft/30 border-success/30 text-success'
-                              : 'bg-danger-soft/30 border-danger/30 text-danger'
-                          }`}
-                        >
-                          <span className="font-bold">{toPersianCourseName(p.name)}</span>
-                          <span className="text-[11px] font-black flex items-center gap-1">
-                            {p.isPassed ? (
-                              <>
-                                <Check className="w-3.5 h-3.5" />
-                                <span>پاس شده ✓</span>
-                              </>
-                            ) : (
-                              <>
-                                <X className="w-3.5 h-3.5" />
-                                <span>هنوز پاس نشده ❌</span>
-                              </>
-                            )}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-[11px] text-neutral bg-base-500/15 p-2 rounded-xl">
-                      این درس پیش‌نیازی ندارد و در صورت تمایل قابل اخذ است.
-                    </p>
-                  )}
-                </div>
-
-                {/* هم‌نیازها */}
-                {selectedCourse.corequisites?.length > 0 && (
-                  <div className="space-y-2">
-                    <h4 className="text-[13px] font-black text-base-content flex items-center gap-1.5">
-                      <Layers className="w-3.5 h-3.5 text-info" />
-                      <span>هم‌نیازها ({toFaDigits(selectedCourse.corequisites.length)})</span>
-                    </h4>
-                    <div className="space-y-1.5">
-                      {selectedCourse.corequisites.map((co, ci) => (
-                        <div
-                          key={ci}
-                          className="p-2.5 rounded-xl bg-info-soft/30 border border-info/30 text-[11.5px] text-info font-bold flex items-center justify-between"
-                        >
-                          <span>{toPersianCourseName(co.name)}</span>
-                          <span className="text-[10.5px]">هم‌زمان در یک ترم</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* دروس زنجیره‌ای و بازگشایی‌شونده */}
-                {(() => {
-                  const allUnlocks = selectedCourse.unlocks || [];
-                  const chartUnlocks = allUnlocks.filter((u) => u.inCurriculum);
-
-                  return (
-                    <div className="space-y-2">
-                      <h4 className="text-[12.5px] font-black text-base-content flex items-center justify-between">
-                        <span className="flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5 text-warning" />
-                          دروس زنجیره‌ای و بازگشایی‌شونده در چارت ({toFaDigits(chartUnlocks.length)})
-                        </span>
-                        {chartUnlocks.length > 0 && (
-                          <span className="text-[9.5px] text-primary font-bold">
-                            اولویت تحصیلی
+                    {selectedCourse.equivInfo || selectedCourse.equivalents?.length > 0 ? (
+                      <div className="flex flex-wrap gap-1">
+                        {selectedCourse.equivInfo && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-primary-soft text-primary">
+                            {toPersianCourseName(selectedCourse.equivInfo.targetName)} ({selectedCourse.equivInfo.source === 'report284' ? 'رسمی ۲۸۴' : selectedCourse.equivInfo.source === 'manual' ? 'دستی' : 'قانون ۱۰۷'})
                           </span>
                         )}
-                      </h4>
-
-                      {chartUnlocks.length > 0 ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                          {chartUnlocks.map((u, ui) => (
-                            <div
-                              key={ui}
-                              className="p-2.5 rounded-xl bg-primary/10 border border-primary/25 text-right flex items-center justify-between gap-2"
-                            >
-                              <div className="min-w-0">
-                                <p className="text-[11.5px] font-black text-base-content truncate">
-                                  {toPersianCourseName(u.name)}
-                                </p>
-                                <div className="flex items-center gap-2 text-[10px] text-neutral mt-0.5">
-                                  {u.units && <span>{toFaDigits(u.units)} واحد</span>}
-                                </div>
-                              </div>
-                              {u.status && (
-                                <span
-                                  className={`shrink-0 text-[9.5px] font-bold px-1.5 py-0.5 rounded-md ${
-                                    u.status === 'passed'
-                                      ? 'bg-success/20 text-success'
-                                      : u.status === 'enrolled'
-                                      ? 'bg-accent/20 text-accent'
-                                      : u.status === 'available'
-                                      ? 'bg-warning/20 text-warning'
-                                      : 'bg-base-500/25 text-neutral'
-                                  }`}
-                                >
-                                  {u.status === 'passed' && 'پاس شده'}
-                                  {u.status === 'enrolled' && 'در حال اخذ'}
-                                  {u.status === 'available' && 'مجاز'}
-                                  {u.status === 'locked' && 'قفل'}
-                                </span>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-[11px] text-neutral bg-base-500/10 p-2.5 rounded-xl border border-base-500/15">
-                          در چارت این رشته، درسی مستقیماً پس از این درس پیش‌نیاز قرار نگرفته است.
-                        </p>
-                      )}
-                    </div>
-                  );
-                })()}
+                        {(selectedCourse.equivalents || []).map((eqCode) => (
+                          <span key={eqCode} className="text-[10px] px-2 py-0.5 rounded-lg bg-base text-neutral border border-base-500/25">
+                            {toPersianCourseName(coursesByCode[eqCode]?.name || eqCode)} ({toFaDigits(eqCode)})
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[10px] text-neutral">معادلی ثبت نشده است.</p>
+                    )}
+                  </div>
+                </div>
               </motion.div>
             </div>
           )}
         </AnimatePresence>
 
-        {/* ۵.۵. شیت/مودال انتخاب درس برای معادل‌سازی دستی */}
+        {/* ۵. شیت افزودن درس دستی به چارت */}
+        <AnimatePresence>
+          {customCourseOpen && (
+            <div className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center p-0 sm:p-4">
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setCustomCourseOpen(false)}
+                className="absolute inset-0 bg-black/75 backdrop-blur-sm"
+              />
+              <motion.form
+                initial={{ y: '100%', opacity: 0.4 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: '100%', opacity: 0.4 }}
+                onSubmit={handleSubmitCustomCourse}
+                className="relative z-10 w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 shadow-2xl space-y-3"
+              >
+                <div className="flex items-center justify-between pb-2 border-b border-base-500/30">
+                  <h4 className="text-[13.5px] font-black text-base-content">افزودن درس دستی به چارت</h4>
+                  <button
+                    type="button"
+                    onClick={() => setCustomCourseOpen(false)}
+                    className="w-7 h-7 rounded-full bg-base-500/30 text-neutral grid place-items-center cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="space-y-2 text-[11.5px]">
+                  <input
+                    type="text"
+                    required
+                    value={customForm.name}
+                    onChange={(e) => setCustomForm((p) => ({ ...p, name: e.target.value }))}
+                    placeholder="نام درس (مثلاً طراحی الگوریتم)..."
+                    className="w-full px-3 py-2 rounded-xl bg-base-500/20 border border-base-500/30 text-base-content"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={customForm.code}
+                      onChange={(e) => setCustomForm((p) => ({ ...p, code: e.target.value }))}
+                      placeholder="کد درس (اختیاری)"
+                      className="w-full px-3 py-2 rounded-xl bg-base-500/20 border border-base-500/30 text-base-content"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      max="12"
+                      step="1"
+                      value={customForm.units}
+                      onChange={(e) => setCustomForm((p) => ({ ...p, units: e.target.value }))}
+                      placeholder="واحد"
+                      className="w-full px-3 py-2 rounded-xl bg-base-500/20 border border-base-500/30 text-base-content"
+                    />
+                  </div>
+                  <select
+                    value={customForm.categoryName}
+                    onChange={(e) => setCustomForm((p) => ({ ...p, categoryName: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl bg-base-500/20 border border-base-500/30 text-base-content"
+                  >
+                    <option value="">دسته پیش‌فرض</option>
+                    {categories
+                      .filter((c) => !c.isOutside)
+                      .map((c) => (
+                        <option key={c.name} value={c.name}>
+                          {c.name}
+                        </option>
+                      ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={customForm.prereqText}
+                    onChange={(e) => setCustomForm((p) => ({ ...p, prereqText: e.target.value }))}
+                    placeholder="کد پیش‌نیازهای دستی (با کاما جدا کنید، اختیاری)"
+                    className="w-full px-3 py-2 rounded-xl bg-base-500/20 border border-base-500/30 text-base-content"
+                  />
+                  <select
+                    value={customForm.status}
+                    onChange={(e) => setCustomForm((p) => ({ ...p, status: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl bg-base-500/20 border border-base-500/30 text-base-content"
+                  >
+                    <option value="none">وضعیت خودکار (بر اساس پیش‌نیاز)</option>
+                    <option value="passed">پاس‌شده (تیک دستی)</option>
+                    <option value="enrolled">در حال اخذ ترم جاری</option>
+                  </select>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-2.5 rounded-xl bg-primary text-primary-content font-black text-[12px] cursor-pointer"
+                >
+                  افزودن به چارت
+                </button>
+              </motion.form>
+            </div>
+          )}
+        </AnimatePresence>
+
+        {/* ۶. شیت انتخاب درس کارنامه برای معادل دستی */}
         <AnimatePresence>
           {equivTargetCourse && (
-            <div className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div className="fixed inset-0 z-[96] flex items-end sm:items-center justify-center p-0 sm:p-4">
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
@@ -869,68 +1763,62 @@ export default function CurriculumChartModal({
                 initial={{ y: '100%', opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: '100%', opacity: 0 }}
-                transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-                className="relative z-10 w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 shadow-2xl max-h-[85vh] flex flex-col space-y-3"
+                className="relative z-10 w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 shadow-2xl max-h-[82vh] flex flex-col space-y-3"
               >
-                <div className="flex items-center justify-between pb-2 border-b border-base-500/30 shrink-0">
+                <div className="flex items-center justify-between pb-2 border-b border-base-500/30">
                   <div>
-                    <h3 className="text-[13.5px] font-black text-base-content">
-                      انتخاب درس گذرانده‌شده برای معادل‌سازی
-                    </h3>
-                    <p className="text-[10.5px] text-accent mt-0.5 font-bold truncate max-w-[280px]">
+                    <h4 className="text-[13px] font-black text-base-content">انتخاب درس کارنامه برای معادل‌سازی</h4>
+                    <p className="text-[10.5px] text-accent truncate max-w-[260px]">
                       معادل با: {toPersianCourseName(equivTargetCourse.name)}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setEquivTargetCourse(null)}
-                    className="w-7 h-7 rounded-full bg-base-500/30 text-neutral hover:text-base-content grid place-items-center"
+                    className="w-7 h-7 rounded-full bg-base-500/30 text-neutral grid place-items-center cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
-                {/* جستجو در دروس کاربر */}
-                <div className="relative shrink-0">
-                  <Search className="w-3.5 h-3.5 absolute right-3 top-1/2 -translate-y-1/2 text-neutral" />
-                  <input
-                    type="text"
-                    value={equivSearchQuery}
-                    onChange={(e) => setEquivSearchQuery(e.target.value)}
-                    placeholder="جستجو در نام یا کد درس‌های کارنامه شما..."
-                    className="w-full pl-3 pr-8 py-2 rounded-xl bg-base-500/20 border border-base-500/30 text-[11.5px] text-base-content placeholder-neutral focus:outline-none focus:border-primary"
-                  />
-                </div>
+                <input
+                  type="text"
+                  value={equivSearchQuery}
+                  onChange={(e) => setEquivSearchQuery(e.target.value)}
+                  placeholder="جستجو در نام یا کد درس‌های کارنامه..."
+                  className="w-full px-3 py-2 rounded-xl bg-base-500/20 border border-base-500/30 text-[11.5px] text-base-content"
+                />
 
-                {/* فهرست دروس گذرانده‌شده کاربر */}
-                <div className="flex-1 overflow-y-auto space-y-1.5 pr-0.5 no-scrollbar max-h-[50vh]">
+                <div className="flex-1 overflow-y-auto space-y-1.5 no-scrollbar max-h-[48vh]">
                   {availableUserCourses.length > 0 ? (
                     availableUserCourses.map((uc, uidx) => (
                       <button
                         key={uc.code || uc.normalizedName || uidx}
                         type="button"
-                        onClick={() => handleApplyEquivalence(uc)}
-                        className="w-full p-2.5 rounded-xl bg-base-500/15 hover:bg-primary/15 hover:border-primary/40 border border-base-500/20 text-right flex items-center justify-between gap-2 transition-all cursor-pointer group"
+                        onClick={() => {
+                          setManualCourseEquivalence(equivTargetCourse, uc);
+                          setEquivTargetCourse(null);
+                          showNotice('معادل دستی ثبت و گراف بازمحاسبه شد ✓', 'success');
+                        }}
+                        className="w-full p-2.5 rounded-xl bg-base-500/15 hover:bg-primary-soft border border-base-500/20 text-right flex items-center justify-between gap-2 cursor-pointer"
                       >
                         <div className="min-w-0">
-                          <p className="text-[12px] font-bold text-base-content group-hover:text-primary transition-colors truncate">
+                          <p className="text-[11.5px] font-bold text-base-content truncate">
                             {toPersianCourseName(uc.name)}
                           </p>
-                          <p className="text-[10px] text-neutral mt-0.5">
-                            {uc.code ? `کد ${toFaDigits(uc.code)}` : ''} · {toFaDigits(uc.units || 2)} واحد {uc.termTaken ? `· ترم ${toFaDigits(uc.termTaken)}` : ''}
+                          <p className="text-[10px] text-neutral">
+                            {uc.code ? `کد ${toFaDigits(uc.code)} · ` : ''}
+                            {toFaDigits(uc.units || 3)} واحد
                           </p>
                         </div>
-                        <div className="shrink-0 flex items-center gap-1.5">
-                          <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-md bg-success-soft text-success">
-                            {uc.gradeDisplay || (uc.isPassed ? 'قبول' : 'در حال اخذ')}
-                          </span>
-                          <Check className="w-3.5 h-3.5 text-primary opacity-0 group-hover:opacity-100 transition-opacity" />
-                        </div>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-success-soft text-success shrink-0">
+                          {uc.gradeDisplay}
+                        </span>
                       </button>
                     ))
                   ) : (
                     <p className="text-[11px] text-neutral text-center py-6">
-                      درسی در سوابق تحصیلی شما با این مشخصات یافت نشد.
+                      درسی در کارنامه با این عبارت یافت نشد.
                     </p>
                   )}
                 </div>
@@ -939,11 +1827,10 @@ export default function CurriculumChartModal({
           )}
         </AnimatePresence>
 
-        {/* ۶. مودال پیش‌نمایش و همرسانی پوستر گرافیکی چارت */}
-
+        {/* ۷. پیش‌نمایش پوستر چارت */}
         <AnimatePresence>
           {posterPreview && (
-            <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div className="fixed inset-0 z-[97] flex items-end sm:items-center justify-center p-0 sm:p-4">
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
@@ -951,55 +1838,39 @@ export default function CurriculumChartModal({
                 onClick={() => setPosterPreview(null)}
                 className="absolute inset-0 bg-black/80 backdrop-blur-md"
               />
-
               <motion.div
-                initial={{ y: '30%', opacity: 0 }}
+                initial={{ y: '25%', opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
-                exit={{ y: '30%', opacity: 0 }}
-                transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-                className="relative z-10 w-full max-w-[800px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 shadow-2xl max-h-[92vh] flex flex-col"
+                exit={{ y: '25%', opacity: 0 }}
+                className="relative z-10 w-full max-w-[780px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 shadow-2xl max-h-[90vh] flex flex-col"
               >
-                <div className="flex items-center justify-between pb-3 border-b border-base-500/30 shrink-0">
-                  <div>
-                    <h3 className="text-[14px] font-black text-base-content">
-                      پوستر گرافیکی چارت تحصیلی (افقی)
-                    </h3>
-                    <p className="text-[10px] text-neutral">
-                      کیفیت بالا ۱۹۲۰×۱۰۸۰ افقی (فلوچارت ورک‌فلو و گراف جریان تحصیلی)
-                    </p>
-                  </div>
+                <div className="flex items-center justify-between pb-2.5 border-b border-base-500/30">
+                  <h4 className="text-[13.5px] font-black text-base-content">پوستر گرافیکی چارت (۱۹۲۰×۱۰۸۰)</h4>
                   <button
                     type="button"
                     onClick={() => setPosterPreview(null)}
-                    className="w-8 h-8 rounded-full bg-base-500/30 text-neutral hover:text-base-content grid place-items-center"
+                    className="w-7 h-7 rounded-full bg-base-500/30 text-neutral grid place-items-center cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-
-                {/* پیش‌نمایش تصویر پوستر */}
                 <div className="flex-1 overflow-y-auto py-3">
-                  <div className="rounded-2xl overflow-hidden border border-base-500/50 shadow-lg bg-black/40">
-                    <img
-                      src={posterPreview.url}
-                      alt="پوستر چارت تحصیلی سروستان"
-                      className="w-full h-auto object-contain block"
-                    />
-                  </div>
+                  <img
+                    src={posterPreview.url}
+                    alt="پوستر چارت تحصیلی سروستان"
+                    className="w-full h-auto rounded-2xl border border-base-500/40 block"
+                  />
                 </div>
-
                 {posterMsg && (
                   <p className="text-[11px] text-primary bg-primary-soft border border-primary/30 rounded-xl px-3 py-1.5 mb-2 text-center font-bold">
                     {posterMsg}
                   </p>
                 )}
-
-                {/* دکمه‌های اکشن سه‌گانه */}
-                <div className="grid grid-cols-3 gap-2 pt-1 border-t border-base-500/30 shrink-0">
+                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-base-500/30">
                   <button
                     type="button"
                     onClick={handleSharePoster}
-                    className="py-2.5 rounded-xl bg-primary text-primary-content font-bold text-[12px] flex items-center justify-center gap-1.5 active:scale-95 transition-all shadow-xs"
+                    className="py-2 rounded-xl bg-primary text-primary-content font-bold text-[11.5px] flex items-center justify-center gap-1 cursor-pointer"
                   >
                     <Share2 className="w-3.5 h-3.5" />
                     <span>اشتراک</span>
@@ -1007,7 +1878,7 @@ export default function CurriculumChartModal({
                   <button
                     type="button"
                     onClick={handleDownloadPoster}
-                    className="py-2.5 rounded-xl bg-base-500/30 hover:bg-base-500/50 text-base-content border border-base-500/40 font-bold text-[12px] flex items-center justify-center gap-1.5 active:scale-95 transition-all"
+                    className="py-2 rounded-xl bg-base-500/25 text-base-content border border-base-500/35 font-bold text-[11.5px] flex items-center justify-center gap-1 cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>دانلود</span>
@@ -1015,19 +1886,10 @@ export default function CurriculumChartModal({
                   <button
                     type="button"
                     onClick={handleCopyPoster}
-                    className="py-2.5 rounded-xl bg-base-500/30 hover:bg-base-500/50 text-base-content border border-base-500/40 font-bold text-[12px] flex items-center justify-center gap-1.5 active:scale-95 transition-all"
+                    className="py-2 rounded-xl bg-base-500/25 text-base-content border border-base-500/35 font-bold text-[11.5px] flex items-center justify-center gap-1 cursor-pointer"
                   >
-                    {copiedPoster ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-success" />
-                        <span>کپی شد!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>کپی تصویر</span>
-                      </>
-                    )}
+                    {copiedPoster ? <Check className="w-3.5 h-3.5 text-success" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedPoster ? 'کپی شد' : 'کپی'}</span>
                   </button>
                 </div>
               </motion.div>

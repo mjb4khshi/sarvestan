@@ -638,7 +638,15 @@ export default defineConfig({
                 const h2M = text.match(/<h[123][^>]*>([\s\S]*?)<\/h[123]>/i);
                 console.error(`[behestan-proxy ${proxyRes.statusCode} HTML] ${req.url}: Title="${titleM?.[1]?.trim()}" H="${h2M?.[1]?.replace(/<[^>]+>/g, '').trim()}" Snippet: ${text.slice(0, 350).replace(/\s+/g, ' ')}`);
               } else if (req.url.includes('ViewReport')) {
-                console.log(`[behestan-proxy ViewReport OK] snippet: ${text.slice(0, 300).replace(/\s+/g, ' ')}`);
+                try {
+                  const parsedBody = JSON.parse(text);
+                  const fCode = parsedBody?.oaut?.rp?.f || '';
+                  const bmt = String(parsedBody?.outpar?.BMt || '');
+                  const rowCnt = (bmt.match(/<row\b/gi) || []).length;
+                  console.log(`[behestan-proxy ViewReport OK] f=${fCode} ret=${parsedBody?.outpar?._ret} BMt_len=${bmt.length} rows=${rowCnt} sample=${bmt.slice(0, 220).replace(/\s+/g, ' ')}`);
+                } catch {
+                  console.log(`[behestan-proxy ViewReport OK] snippet: ${text.slice(0, 300).replace(/\s+/g, ' ')}`);
+                }
               }
             });
 

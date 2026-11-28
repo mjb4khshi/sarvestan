@@ -2,6 +2,18 @@ import { createContext, useContext, useState, useEffect } from 'react';
 
 export const SARV_THEMES = [
   {
+    id: 'gta6-arak',
+    name: 'Grand Theft Arak',
+    persianName: 'دزدی بزرگ اراک',
+    icon: '🌴',
+    mode: 'dark',
+    primary: '#ff2e97',
+    base: '#13081c',
+    accent: '#ff9636',
+    isLimited: true,
+    badge: 'محدود',
+  },
+  {
     id: 'tehran',
     name: 'Tehran',
     persianName: 'موچی در ملایر',
@@ -10,8 +22,6 @@ export const SARV_THEMES = [
     primary: '#c1121f',
     base: '#fdf0d5',
     accent: '#003049',
-    isLimited: true,
-    badge: 'محدود',
   },
   {
     id: 'tehran-2',
@@ -22,8 +32,6 @@ export const SARV_THEMES = [
     primary: '#dda15e',
     base: '#1b2610',
     accent: '#606c38',
-    isLimited: true,
-    badge: 'محدود',
   },
   {
     id: 'persian-light',
@@ -164,16 +172,6 @@ export const SARV_THEMES = [
     primary: '#000000',
     base: '#f8f8f8',
     accent: '#71717a',
-  },
-  {
-    id: 'gta6-arak',
-    name: 'Grand Theft Arak',
-    persianName: 'دزدی بزرگ اراک',
-    icon: '🌴',
-    mode: 'dark',
-    primary: '#ff2e97',
-    base: '#13081c',
-    accent: '#ff9636',
   },
 ];
 

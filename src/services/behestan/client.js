@@ -24,8 +24,11 @@ import {
   parseReport428Exams,
   parseReport77,
   parseReport284Curriculum,
+  parseReport107Rules,
   examsFromRegistration,
 } from './parsers';
+import { buildReport107FilterXml } from './sharedReportParsers';
+export { buildReport107FilterXml };
 import {
   updatePart,
   setScheduleForTerm,
@@ -33,6 +36,7 @@ import {
   enrichScheduleFromReport77,
   enrichScheduleFromExams,
   mergeCourses,
+  mergeReport107Faculties,
   markSyncStatus,
   getSnapshot,
 } from './store';
@@ -347,8 +351,19 @@ export async function fetchCurriculumStats() {
   return stats;
 }
 
-/** ViewReport — 78 / 88 / 428 */
-export async function fetchViewReport(formCode, term) {
+/** ViewReport — 78 / 88 / 428 / 284 / 77 / 107 */
+export async function fetchViewReport(formCode, termOrOptions) {
+  const opts =
+    termOrOptions && typeof termOrOptions === 'object'
+      ? termOrOptions
+      : { term: termOrOptions ?? null };
+  const term = opts.term ?? null;
+  const bmuXml = opts.bmuXml || '<Root/>';
+  const bmvXml =
+    opts.bmvXml ||
+    (term ? `<Root><N id="4" ft="7" fs="0" M="${term}" F="${term}"/></Root>` : '<Root/>');
+  const forceMultiFilterSort = Boolean(opts.forceMultiFilterSort);
+
   let seq = nextSeq();
   try {
     const navRes = await navForm(formCode, { ft: '1' });
@@ -364,9 +379,9 @@ export async function fetchViewReport(formCode, term) {
     console.warn('[client] nav for ViewReport warning:', formCode, e?.message || e);
   }
 
-  // SBU و AUT و UT: توالی مرورگر بین nav و ViewReport — فیلتر (c:110001) و مرتب‌سازی (c:110067)
+  // توالی MultiFilter (c:110001) و Sort (c:110067): اجباری روی 107 (همه دانشگاه‌ها) و گزارش‌های SBU/AUT/UT
   const currentUni = getSelectedUniversity();
-  if (currentUni === 'sbu' || currentUni === 'aut' || currentUni === 'ut') {
+  if (forceMultiFilterSort || currentUni === 'sbu' || currentUni === 'aut' || currentUni === 'ut') {
     const filterRp = (c) => ({
       ft: '1',
       f: String(formCode),
@@ -392,9 +407,6 @@ export async function fetchViewReport(formCode, term) {
 
   const t = getTicket();
   const sid = getSid();
-  const bmv = term
-    ? `<Root><N id="4" ft="7" fs="0" M="${term}" F="${term}"/></Root>`
-    : '<Root/>';
   const reqBody = {
     rp: {
       ft: '1',
@@ -409,7 +421,7 @@ export async function fetchViewReport(formCode, term) {
       c: 110015,
     },
     t,
-    r: { Ra3: '0', BMu: '<Root/>', BMv: bmv, AFek: '1' },
+    r: { Ra3: '0', BMu: bmuXml, BMv: bmvXml, AFek: '1' },
     act: '08',
     MaxHlp: 200,
   };
@@ -512,5 +524,29 @@ export async function fetchViewReport(formCode, term) {
     }
     return { ...parsed, outpar };
   }
+  if (String(formCode) === '107') {
+    const parsed = parseReport107Rules(outpar, { facultyCode: opts.facultyCode });
+    if (parsed?.faculties && Object.keys(parsed.faculties).length) {
+      mergeReport107Faculties(parsed.faculties, currentUni);
+    }
+    return { ...parsed, outpar };
+  }
   return null;
+}
+
+/** واکشی هدفمند گزارش ۱۰۷ فقط برای یک دانشکده با فیلتر BMu (کد دانشکده ۲رقمی) */
+export async function fetchReport107ByFaculty(facultyCode) {
+  let filter;
+  try {
+    filter = buildReport107FilterXml(facultyCode);
+  } catch (e) {
+    return { error: e?.message || 'کد دانشکده نامعتبر', faculties: {}, outpar: {} };
+  }
+  const res = await fetchViewReport('107', {
+    bmuXml: filter.bmuXml,
+    bmvXml: filter.bmvXml,
+    forceMultiFilterSort: true,
+    facultyCode: filter.facultyCode,
+  });
+  return { facultyCode: filter.facultyCode, ...res };
 }

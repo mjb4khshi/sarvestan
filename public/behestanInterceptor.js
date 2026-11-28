@@ -14,6 +14,545 @@
 
   console.log('[Sarvestan] Interceptor & Live Engine loaded in MAIN world');
 
+  // === BEGIN GENERATED SHARED REPORT PARSERS (DO NOT EDIT MANUALLY) ===
+  const __SARVESTAN_SHARED_PARSERS__ = (() => {
+  function decodeXmlEntities(s) {
+    if (!s) return '';
+    return String(s)
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&')
+      .replace(/&quot;/g, '"')
+      .replace(/&#x0D;/g, ' ')
+      .replace(/&#\d+;/g, ' ')
+      .replace(/&nbsp;/g, ' ');
+  }
+  function cleanReportHtml(str) {
+    if (!str) return '';
+    return decodeXmlEntities(str)
+      .replace(/<svg\b[\s\S]*?<\/svg>/gi, ' ')
+      .replace(/<title\b[\s\S]*?<\/title>/gi, ' ')
+      .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/[يى]/g, 'ی')
+      .replace(/ك/g, 'ک')
+      .replace(/ۀ/g, 'ه')
+      .trim();
+  }
+  function toAsciiDigits(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+  }
+  function normalizePersianRuleText(str) {
+    if (!str) return '';
+    return toAsciiDigits(cleanReportHtml(str))
+      .replace(/\u200c/g, ' ')
+      .replace(/[يى]/g, 'ی')
+      .replace(/ك/g, 'ک')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function normalizeReportCourseName(name) {
+    if (!name) return '';
+    return String(name)
+      .replace(/[يى]/g, 'ی')
+      .replace(/ك/g, 'ک')
+      .replace(/ـ/g, '')
+      .replace(/^(?:ورود\s*به\s*)?فضای\s*مجازی(?:\s*درس)?\s*[:\-–—]?\s*/gi, '')
+      .replace(/^کلاس\s*[:\-–—]\s*/gi, '')
+      .replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d])
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function parseXmlGridRows(xmlStr) {
+    if (!xmlStr || typeof xmlStr !== 'string') return [];
+    const rows = [];
+    const rowRe = /<row\s+([^>]*?)\/?>/gi;
+    let match;
+    while ((match = rowRe.exec(xmlStr)) !== null) {
+      const attrs = {};
+      const attrRe = /(\w+)="([^"]*)"/g;
+      let am;
+      while ((am = attrRe.exec(match[1])) !== null) {
+        attrs[am[1]] = decodeXmlEntities(am[2]);
+      }
+      rows.push(attrs);
+    }
+    return rows;
+  }
+  function extractCourseCodeDigits(raw) {
+    const s = toAsciiDigits(cleanReportHtml(raw || ''));
+    const m = s.match(/(\d{5,})/);
+    return m ? m[1] : '';
+  }
+  function parseProgramSignatureL4(l4Raw) {
+    const raw = toAsciiDigits(String(l4Raw || '')).trim();
+    if (!raw) return null;
+    const parts = raw.split('_').map((p) => p.trim());
+    if (parts.length < 3) return null;
+
+    const level = parts[0] || '0';
+    const shift = parts[1] || '0';
+    const programCode = (parts[2] || '').replace(/[^\d]/g, '').padStart(6, '0').slice(0, 6);
+    if (!programCode || programCode === '000000') return null;
+
+    const entryTerm = parseInt((parts[3] || '').replace(/[^\d]/g, ''), 10) || 0;
+    const applyTerm = parseInt((parts[4] || '').replace(/[^\d]/g, ''), 10) || entryTerm || 0;
+
+    return {
+      raw,
+      level,
+      shift,
+      programCode,
+      deptCode: programCode.slice(0, 3),
+      facultyCode: programCode.slice(0, 2),
+      entryTerm,
+      applyTerm,
+    };
+  }
+  function parseRuleScopeC7(c7Raw) {
+    const raw = toAsciiDigits(String(c7Raw || '')).trim();
+    if (!raw) {
+      return {
+        raw: '0_0_000000',
+        level: '0',
+        shift: '0',
+        programCode: '000000',
+        deptCode: '000',
+        facultyCode: '00',
+      };
+    }
+    const parts = raw.split('_').map((p) => p.trim());
+    const level = parts[0] || '0';
+    const shift = parts[1] || '0';
+    const rawProg = (parts[2] || '000000').replace(/[^\d]/g, '');
+    const programCode = rawProg ? rawProg.padStart(6, '0').slice(0, 6) : '000000';
+    return {
+      raw: `${level}_${shift}_${programCode}`,
+      level,
+      shift,
+      programCode,
+      deptCode: programCode.slice(0, 3),
+      facultyCode: programCode.slice(0, 2),
+    };
+  }
+  function normalizeRelType107(c6Raw) {
+    const s = normalizePersianRuleText(c6Raw).replace(/\s+/g, '');
+    if (!s) return '';
+    if (/^پیشنیاز/.test(s)) return 'prereq';
+    if (/^همنیاز/.test(s)) return 'coreq';
+    if (/^معادل/.test(s)) return 'equiv';
+    if (/^متضاد/.test(s)) return 'conflict';
+    return '';
+  }
+  function parseSingle107ControlText(normText, fallbackMode = 'PASS_REQUIRED') {
+    const t = normalizePersianRuleText(normText);
+    if (!t) return fallbackMode;
+    if (/هم\s*نیاز\s*با\s*شرط\s*اخذ\s*نمره\s*ردی\s*در\s*گذشته/.test(t)) {
+      return 'COREQ_ON_FAIL';
+    }
+    if (/هم\s*نیاز\s*با\s*شرط\s*اخذ\s*درس\s*در\s*گذشته/.test(t)) {
+      return 'COREQ_ON_PREV_ATTEMPT';
+    }
+    if (/اخذ\s*درس\s*در\s*گذشته\s*با\s*نمره\s*ردی/.test(t)) {
+      return 'PASSED_OR_FAILED_IN_PAST';
+    }
+    if (/هم\s*نیاز/.test(t)) {
+      return 'COREQ';
+    }
+    if (/پیش\s*نیاز/.test(t)) {
+      return fallbackMode;
+    }
+    return fallbackMode;
+  }
+  function parseReport107Targets(slotCodes, relType, checkPassGrade, controlRaw) {
+    const baseMode =
+      relType === 'coreq'
+        ? 'COREQ'
+        : relType === 'equiv'
+        ? 'EQUIV'
+        : relType === 'conflict'
+        ? 'CONFLICT'
+        : checkPassGrade
+        ? 'STRICT_PASS_NO_WAIVER'
+        : 'PASS_REQUIRED';
+
+    const normControl = normalizePersianRuleText(controlRaw);
+    const slotOverrides = {};
+    let hasCompoundSlots = false;
+
+    if (normControl && /درس\s*[1-4]\s*:/.test(normControl)) {
+      hasCompoundSlots = true;
+      const segments = normControl.split('/');
+      for (const seg of segments) {
+        const m = seg.trim().match(/^درس\s*([1-4])\s*:\s*(.*)$/);
+        if (!m) continue;
+        const slotNum = Number(m[1]);
+        const segText = (m[2] || '').trim();
+        slotOverrides[slotNum] = parseSingle107ControlText(segText, baseMode);
+      }
+    }
+
+    const singleRowMode = !hasCompoundSlots && normControl
+      ? parseSingle107ControlText(normControl, baseMode)
+      : baseMode;
+
+    const targets = [];
+    for (let i = 0; i < 4; i++) {
+      const code = extractCourseCodeDigits(slotCodes[i]);
+      if (!code) continue;
+      const slotNum = i + 1;
+      const mode = hasCompoundSlots
+        ? (slotOverrides[slotNum] || baseMode)
+        : singleRowMode;
+      targets.push({ slot: slotNum, code, mode });
+    }
+    return { targets, hasCompoundSlots, baseMode };
+  }
+
+  /**
+   * ساخت XML فیلتر استاندارد گزارش ۱۰۷ (BMu با فیلتر وضعیت فعال id=4 و دانشکده id=12 + BMv)
+   */
+  function buildReport107FilterXml(facultyCode) {
+    const fac = toAsciiDigits(String(facultyCode || ''))
+      .replace(/[^\d]/g, '')
+      .slice(0, 4);
+    if (!fac) {
+      throw new Error('کد دانشکده برای واکشی گزارش ۱۰۷ نامعتبر است');
+    }
+    const bmuXml =
+      `<Root>` +
+      `<N id="4" ft="2" fs="1" B="" Q="" A="" S="" M="1" F1="1"/>` +
+      `<N id="12" ft="2" fs="1" B="B" Q="1" A="0" S="1" M="${fac}" F1="${fac}"/>` +
+      `<N id="16" ft="2" fs="1" B="S" Q="2" A="0" S=""/>` +
+      `<N id="22" ft="2" fs="1" B="S" Q="3" A="0" S=""/>` +
+      `<N id="24" ft="2" fs="1" B="" Q="" A="" S=""/>` +
+      `<N id="36" ft="2" fs="1" B="" Q="" A="" S=""/>` +
+      `<N id="40" ft="2" fs="1" B="" Q="" A="" S=""/>` +
+      `<N id="48" ft="2" fs="1" B="" Q="" A="" S=""/>` +
+      `<N id="52" ft="2" fs="1" B="" Q="" A="" S=""/>` +
+      `<N id="56" ft="2" fs="1" B="" Q="" A="" S=""/>` +
+      `<N id="58" ft="2" fs="1" B="" Q="" A="" S=""/>` +
+      `</Root>`;
+    const bmvXml = `<Root><N id="4" ft="2" fs="0"/><N id="8" ft="2" fs="0"/></Root>`;
+    return { facultyCode: fac, bmuXml, bmvXml };
+  }
+
+  /**
+   * پارسر گزارش ۲۸۴ بهستان — ساختار سرفصل‌ها، دروس مصوب، معادل‌ها و امضای برنامه (L4)
+   */
+  function parseReport284Curriculum(outpar) {
+    const bmT = String(outpar?.BMt || '');
+    if (!bmT || bmT.indexOf('<row') === -1) return null;
+    const rows = parseXmlGridRows(bmT);
+    if (!rows.length) return null;
+
+    const num = (v) => {
+      if (v === null || v === undefined) return null;
+      const s = toAsciiDigits(String(v)).trim();
+      const rangeM = s.match(/(\d+(?:\.\d+)?)\s*(?:-|–|—|\/|تا|الی)\s*(\d+(?:\.\d+)?)/);
+      if (rangeM) {
+        const n1 = parseFloat(rangeM[1]);
+        if (Number.isFinite(n1)) return n1;
+      }
+      const n = parseFloat(s.replace(/[^\d.]/g, ''));
+      return Number.isFinite(n) ? n : null;
+    };
+
+    const first = rows[0];
+    let totalReq = num(first?.L3);
+    if (totalReq && totalReq > 200) {
+      const saneM = String(totalReq).match(/^(1[3-5]\d)/);
+      if (saneM) totalReq = Number(saneM[1]);
+      else totalReq = 140;
+    }
+
+    const programSignature = parseProgramSignatureL4(first?.L4);
+
+    const result = {
+      schemaVersion: 2,
+      studentId: toAsciiDigits(cleanReportHtml(first.B1 || '')),
+      fullName: cleanReportHtml(first.B2 || ''),
+      advisor: cleanReportHtml(first.B4 || ''),
+      gpa: num(first.L1),
+      passedUnits: num(first.L2),
+      totalUnitsRequired: totalReq,
+      programSignature,
+      categories: [],
+      officialEquivalences: [],
+      fetchedAt: Date.now(),
+    };
+
+    const seenEquivs = new Set();
+    let cur = null;
+
+    for (const row of rows) {
+      const html = row.C1 || '';
+      if (!html) continue;
+      const cells = [...html.matchAll(/<TD\b[^>]*>([\s\S]*?)<\/TD>/gi)].map((m) => cleanReportHtml(m[1]));
+      if (!cells.length) continue;
+
+      if (cells[1] && /حداقل\s*درس/.test(normalizePersianRuleText(cells[1]))) {
+        const title = normalizeReportCourseName(cells[0]);
+        cur = {
+          title,
+          minCourses: num(cells[2]),
+          maxCourses: num(cells[4]),
+          passedCourses: num(cells[6]),
+          minUnits: num(cells[8]),
+          maxUnits: num(cells[10]),
+          passedUnits: num(cells[12]),
+          isOutside: /خارج\s*از\s*برنامه/.test(normalizePersianRuleText(cells[0])),
+          isElectivePoolOnly: false,
+          courses: [],
+        };
+        result.categories.push(cur);
+        continue;
+      }
+
+      const code = extractCourseCodeDigits(cells[0] || '');
+      if (!code || !cur) continue;
+      const kind = normalizePersianRuleText(cells[3] || '');
+      const status = normalizePersianRuleText(cells[8] || '');
+      const equivCode = extractCourseCodeDigits(cells[4] || '') || null;
+      const equivName = normalizeReportCourseName(cleanReportHtml(cells[5] || ''));
+      const termAscii = toAsciiDigits(cells[7] || '').trim();
+      const isEquivalent = /معادل/.test(kind);
+      const courseName = normalizeReportCourseName(cleanReportHtml(cells[1] || ''));
+
+      cur.courses.push({
+        code,
+        name: courseName,
+        units: num(cells[2]) ?? 0,
+        kind,
+        isEquivalent,
+        equivCode,
+        equivName,
+        takenUnits: num(cells[6]),
+        termId: /^\d{4}$/.test(termAscii) ? termAscii : null,
+        status,
+        isPassed: /قبول|گذرانده/.test(status) || (!!kind && /مصوب|معادل|گذرانده/.test(kind) && /^\d{4}$/.test(termAscii)),
+        type: normalizeReportCourseName(cells[9] || cur.title),
+      });
+
+      if (equivCode || (isEquivalent && equivName)) {
+        const eqKey = `${code}|${equivCode || ''}|${equivName || ''}`;
+        if (!seenEquivs.has(eqKey)) {
+          seenEquivs.add(eqKey);
+          result.officialEquivalences.push({
+            courseCode: code,
+            courseName,
+            equivCode,
+            equivName,
+            categoryTitle: cur.title,
+          });
+        }
+      }
+    }
+
+    for (const cat of result.categories) {
+      if (cat.isOutside) continue;
+      const titleNorm = normalizePersianRuleText(cat.title);
+      const hasRequirements = (cat.minUnits || 0) > 0 || (cat.minCourses || 0) > 0;
+      if (cat.courses.length === 0 && (hasRequirements || /انتخابی|اختیاری/.test(titleNorm))) {
+        cat.isElectivePoolOnly = true;
+      }
+    }
+
+    return result.categories.length ? result : null;
+  }
+
+  /**
+   * پارسر گزارش ۱۰۷ بهستان — قوانین پیش‌نیاز، هم‌نیاز، معادل، متضاد و استخر اختیاری
+   * پشتیبانی کامل از ردیف‌های Carry-Forward، نرمال‌سازی C6، منطق اسلاتی C16/C17 و Override
+   */
+  function parseReport107Rules(outpar, options = {}) {
+    const bmT = String(outpar?.BMt || '');
+    if (!bmT || bmT.indexOf('<row') === -1) return null;
+    const rows = parseXmlGridRows(bmT);
+    if (!rows.length) return null;
+
+    const fallbackFaculty = toAsciiDigits(String(options.facultyCode || '')).replace(/[^\d]/g, '').slice(0, 2);
+    const fetchedAt = Number(options.fetchedAt) || Date.now();
+    const faculties = {};
+    let currentCourse = null;
+    let parsedRows = 0;
+
+    const ensureFacultyBucket = (fc) => {
+      const key = fc || fallbackFaculty || '00';
+      if (!faculties[key]) {
+        faculties[key] = {
+          fetchedAt,
+          facultyName: '',
+          courseCount: 0,
+          courses: {},
+        };
+      }
+      return faculties[key];
+    };
+
+    for (const row of rows) {
+      parsedRows++;
+      const rawCode = extractCourseCodeDigits(row.C1 || '');
+      const rawName = normalizeReportCourseName(cleanReportHtml(row.C2 || ''));
+      const b1Faculty = toAsciiDigits(cleanReportHtml(row.B1 || '')).replace(/[^\d]/g, '').slice(0, 2);
+      const b2FacultyName = normalizeReportCourseName(cleanReportHtml(row.B2 || ''));
+      const courseType = normalizePersianRuleText(row.C5 || '');
+
+      if (rawCode || rawName) {
+        const code = rawCode || '';
+        const fc = (code.length >= 2 ? code.slice(0, 2) : '') || b1Faculty || fallbackFaculty || '00';
+        const bucket = ensureFacultyBucket(fc);
+        if (b2FacultyName && !bucket.facultyName) {
+          bucket.facultyName = b2FacultyName;
+        }
+
+        const mapKey = code || rawName;
+        if (bucket.courses[mapKey]) {
+          currentCourse = bucket.courses[mapKey];
+          if (!currentCourse.name && rawName) currentCourse.name = rawName;
+          if (!currentCourse.courseType && courseType) {
+            currentCourse.courseType = courseType;
+            currentCourse.isElectiveCandidate = /انتخابی|اختیاری/.test(courseType);
+          }
+        } else {
+          const units = parseFloat(toAsciiDigits(row.C3 || '').replace(/[^\d.]/g, ''));
+          const practicalUnits = parseFloat(toAsciiDigits(row.C4 || '').replace(/[^\d.]/g, ''));
+          currentCourse = {
+            code,
+            name: rawName,
+            units: Number.isFinite(units) ? units : 0,
+            practicalUnits: Number.isFinite(practicalUnits) ? practicalUnits : 0,
+            courseType,
+            isElectiveCandidate: /انتخابی|اختیاری/.test(courseType),
+            facultyCode: fc,
+            deptCode: code.length >= 3 ? code.slice(0, 3) : `${fc}0`,
+            rules: [],
+          };
+          bucket.courses[mapKey] = currentCourse;
+          bucket.courseCount = Object.keys(bucket.courses).length;
+        }
+      } else if (currentCourse && courseType && !currentCourse.courseType) {
+        currentCourse.courseType = courseType;
+        currentCourse.isElectiveCandidate = /انتخابی|اختیاری/.test(courseType);
+      }
+
+      if (!currentCourse) continue;
+
+      const relType = normalizeRelType107(row.C6 || '');
+      const rawText = normalizePersianRuleText(row.C15 || '');
+      const isExplicitNone = /\*\*\s*درس\s*فاقد/i.test(rawText);
+      const checkPassGrade = /^بله$/.test(normalizePersianRuleText(row.C16 || ''));
+      const controlRaw = normalizePersianRuleText(row.C17 || '');
+
+      const { targets, hasCompoundSlots, baseMode } = parseReport107Targets(
+        [row.C11, row.C12, row.C13, row.C14],
+        relType,
+        checkPassGrade,
+        controlRaw
+      );
+
+      if (!relType && !isExplicitNone && targets.length === 0) {
+        continue;
+      }
+
+      const scope = parseRuleScopeC7(row.C7 || '');
+      const entryTerm = parseInt(toAsciiDigits(row.C8 || '').replace(/[^\d]/g, ''), 10) || 0;
+      const applyTerm = parseInt(toAsciiDigits(row.C9 || '').replace(/[^\d]/g, ''), 10) || entryTerm || 0;
+
+      currentCourse.rules.push({
+        relType: relType || 'prereq',
+        systemScopeRaw: scope.raw,
+        scope,
+        entryTerm,
+        applyTerm,
+        targets,
+        targetCodes: targets.map((t) => t.code),
+        rawText,
+        isExplicitNone,
+        checkPassGrade,
+        strictNoWaiver: checkPassGrade && (relType || 'prereq') === 'prereq',
+        controlMode: hasCompoundSlots ? 'compound' : (targets[0]?.mode || baseMode),
+        controlRaw,
+      });
+    }
+
+    return {
+      schemaVersion: 1,
+      fetchedAt,
+      rowCount: parsedRows,
+      faculties,
+    };
+  }
+
+  /**
+   * ادغام خالص دسته‌های دانشکده گزارش ۱۰۷ درون ایندکس فشرده
+   */
+  function mergeReport107IndexState(existingIndex, facultiesMap, universityId = 'kntu') {
+    if (!facultiesMap || typeof facultiesMap !== 'object') return existingIndex || null;
+    const resolvedUni = universityId || 'kntu';
+    const base =
+      existingIndex && existingIndex.schemaVersion === 1 && existingIndex.universityId === resolvedUni
+        ? existingIndex
+        : { schemaVersion: 1, universityId: resolvedUni, faculties: {} };
+
+    const nextFaculties = { ...(base.faculties || {}) };
+    let updated = false;
+    for (const [fcRaw, bucket] of Object.entries(facultiesMap)) {
+      const fc = toAsciiDigits(String(fcRaw || '')).replace(/[^\d]/g, '').slice(0, 2);
+      if (!fc || !bucket || typeof bucket !== 'object') continue;
+      nextFaculties[fc] = {
+        ...bucket,
+        fetchedAt: Number(bucket.fetchedAt) || Date.now(),
+        courses: bucket.courses || {},
+        courseCount: Object.keys(bucket.courses || {}).length,
+      };
+      updated = true;
+    }
+    if (!updated) return existingIndex || null;
+
+    return {
+      schemaVersion: 1,
+      universityId: resolvedUni,
+      faculties: nextFaculties,
+    };
+  }
+
+  /**
+   * تشخیص کد دانشکده‌های غایب یا منقضی‌شده در کش ۱۰۷ بر اساس TTL و تغییر دانشگاه
+   */
+  function computeStaleOrMissingFaculties107(
+    existingIndex,
+    requiredCodes = [],
+    { universityId = 'kntu', ttlMs = 7 * 24 * 60 * 60 * 1000, force = false, now = Date.now() } = {},
+  ) {
+    const resolvedUni = universityId || 'kntu';
+    const uniqueCodes = [...new Set(
+      (requiredCodes || [])
+        .map((c) => toAsciiDigits(String(c || '')).replace(/[^\d]/g, '').slice(0, 2))
+        .filter((c) => /^\d{2}$/.test(c)),
+    )];
+    if (!uniqueCodes.length) return [];
+
+    if (force || !existingIndex || existingIndex.schemaVersion !== 1 || existingIndex.universityId !== resolvedUni) {
+      return uniqueCodes;
+    }
+
+    return uniqueCodes.filter((fc) => {
+      const bucket = existingIndex.faculties?.[fc];
+      if (!bucket || !bucket.courses) return true;
+      const fetchedAt = Number(bucket.fetchedAt) || 0;
+      return !fetchedAt || now - fetchedAt > ttlMs;
+    });
+  }
+    return { decodeXmlEntities, cleanReportHtml, toAsciiDigits, normalizePersianRuleText, normalizeReportCourseName, parseXmlGridRows, extractCourseCodeDigits, parseProgramSignatureL4, parseRuleScopeC7, normalizeRelType107, parseSingle107ControlText, parseReport107Targets, buildReport107FilterXml, parseReport284Curriculum, parseReport107Rules, mergeReport107IndexState, computeStaleOrMissingFaculties107 };
+  })();
+// === END GENERATED SHARED REPORT PARSERS ===
+
   // تجزیه رشته گرید XML اختصاصی گلستان/بهستان
   function parseBehestanXmlGrid(xmlStr) {
     if (!xmlStr || typeof xmlStr !== 'string') return [];
@@ -122,6 +661,117 @@
   const unitByCode = Object.create(null);
   const professorByCode = Object.create(null);
   const professorByName = Object.create(null);
+  let capturedCoursesList = [];
+  let capturedReport284 = null;
+
+  function detectUniFromOrigin() {
+    const hn = (window.location.hostname || '').toLowerCase();
+    if (hn.includes('aut.ac.ir')) return 'aut';
+    if (hn.includes('sbu.ac.ir')) return 'sbu';
+    if (hn.includes('ut.ac.ir')) return 'ut';
+    if (hn.includes('iust.ac.ir')) return 'iust';
+    return 'kntu';
+  }
+
+  function estimateInterceptorTermIds() {
+    const now = new Date();
+    const gYear = now.getFullYear();
+    const gMonth = now.getMonth() + 1;
+    let sy = gYear - 621;
+    let sem = 1;
+    if (gMonth >= 2 && gMonth <= 8) { sy -= 1; sem = 2; }
+    else if (gMonth === 1) { sy -= 1; sem = 1; }
+    const suffix = String(sy).slice(-3);
+    const cur = `${suffix}${sem}`;
+    const prev = sem === 1 ? `${String(Number(suffix) - 1)}2` : `${suffix}1`;
+    return [cur, prev];
+  }
+
+  function extractRequiredFacultiesInterceptor(rep284, coursesList) {
+    const set = new Set();
+    const addCode = (c) => {
+      const m = String(c || '').replace(/[^\d]/g, '').match(/^\d{5,}/);
+      if (m) set.add(m[0].slice(0, 2));
+    };
+    if (rep284?.programSignature?.facultyCode && /^\d{2}$/.test(rep284.programSignature.facultyCode)) {
+      set.add(rep284.programSignature.facultyCode);
+    }
+    for (const cat of rep284?.categories || []) {
+      for (const c of cat?.courses || []) {
+        addCode(c?.code);
+        if (c?.equivCode) addCode(c.equivCode);
+      }
+    }
+    for (const c of coursesList || []) addCode(c?.code);
+    return [...set].sort();
+  }
+
+  function safeReadLocalJson(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function fetchReport107ForFaculties(facultyCodes = [], { force = false } = {}) {
+    const sid = getSid();
+    const t = getTicket();
+    if (!sid || !t || isManualLogoutLocked() || userLoggedOut) return;
+    const uniId = detectUniFromOrigin();
+    const existing107 = safeReadLocalJson('sarvestan_live_report107_index');
+    const targetFacs = __SARVESTAN_SHARED_PARSERS__.computeStaleOrMissingFaculties107(
+      existing107,
+      facultyCodes,
+      { universityId: uniId, force },
+    );
+    if (!targetFacs.length) return;
+
+    const apiOrigin = window.location.origin || 'https://behestan.kntu.ac.ir';
+    const postSvc = (svcPath, body) =>
+      fetch(`${apiOrigin}${svcPath}`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/plain, */*' },
+        body: JSON.stringify(body),
+      }).then((r) => r.text());
+
+    let seqNum = 800000400 + Math.floor(Math.random() * 500);
+    for (const fc of targetFacs) {
+      if (userLoggedOut || isManualLogoutLocked()) break;
+      try {
+        await postSvc('/frm/sys/sys.svc/', {
+          r: { fid: '107', ft: '1', subfrm: '' },
+          act: 'nav',
+          rp: { sp: '{"TrmType":"2","BrnNo":"0","BrnLimit":"0","UsrType":"0"}', loc: 'fa', ut: '0', b: '0', sid },
+          t,
+        });
+        await postSvc('/frm/BAS0203_CMP_REP_MultiFilter/BAS0203_CMP_REP_MultiFilter.svc/', {
+          rp: { ft: '1', f: '107', seq: String(seqNum++), subfrm: '0', sid, ct: '', sp: '{"UsrType":"0","TrmType":"2"}', ut: '0', c: '110001' },
+          t, r: { AFZ6: '0' }, act: '00', MaxHlp: 200,
+        }).catch(() => {});
+        await postSvc('/frm/BAS0203_CMP_Sort_REP_FILTER2/BAS0203_CMP_Sort_REP_FILTER2.svc/', {
+          rp: { ft: '1', f: '107', seq: String(seqNum++), subfrm: '0', sid, ct: '', sp: '{"UsrType":"0","TrmType":"2"}', ut: '0', c: '110067' },
+          t, r: {}, act: '08', MaxHlp: 200,
+        }).catch(() => {});
+
+        const { bmuXml, bmvXml } = __SARVESTAN_SHARED_PARSERS__.buildReport107FilterXml(fc);
+        const reqBody = {
+          rp: { ft: '1', f: '107', seq: String(seqNum++), subfrm: '0', sid, ct: '', sp: '{"UsrType":"0","TrmType":"2"}', ut: '0', c: 110015 },
+          t,
+          r: { Ra3: '0', BMu: bmuXml, BMv: bmvXml, AFek: '1' },
+          act: '08',
+          MaxHlp: 200,
+        };
+        const txt = await postSvc('/frm/BAS0237_CMP_ViewReport/BAS0237_CMP_ViewReport.svc/', reqBody);
+        processResponseData('BAS0237_CMP_ViewReport', txt, JSON.stringify(reqBody));
+      } catch (err) {
+        console.warn('[Sarvestan] Report 107 faculty fetch warn:', fc, err);
+      }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
 
   function rememberCourseUnits(courses) {
     if (!Array.isArray(courses)) return;
@@ -796,6 +1446,30 @@
           } else {
             console.log('[Sarvestan] Report 428 empty for term', termHint || parsed428.termId);
           }
+        } else if (formCode === '284') {
+          const parsed284 = __SARVESTAN_SHARED_PARSERS__.parseReport284Curriculum(outpar);
+          if (parsed284) {
+            capturedReport284 = parsed284;
+            sendData('curriculum_report', parsed284);
+            console.log('[Sarvestan] ✅ Report 284 curriculum captured, sig=', parsed284.programSignature?.raw || 'none');
+          }
+        } else if (formCode === '107') {
+          let facHint = '';
+          try {
+            if (requestText) {
+              const rq = JSON.parse(requestText);
+              const fm = String(rq?.r?.BMu || '').match(/<N[^>]*id="12"[^>]*M="(\d{2})"/);
+              if (fm) facHint = fm[1];
+            }
+          } catch (_) {}
+          const parsed107 = __SARVESTAN_SHARED_PARSERS__.parseReport107Rules(outpar, { facultyCode: facHint });
+          if (parsed107?.faculties && Object.keys(parsed107.faculties).length) {
+            sendData('report107_faculty', {
+              universityId: detectUniFromOrigin(),
+              faculties: parsed107.faculties,
+            });
+            console.log('[Sarvestan] ✅ Report 107 faculties captured:', Object.keys(parsed107.faculties).join(', '));
+          }
         } else if (outpar.BMt || outpar.BMs) {
           console.log('[Sarvestan] ViewReport form=' + (formCode || '?') + ' BMtLen=' + String(outpar.BMt || '').length);
         }
@@ -860,6 +1534,7 @@
           }).filter(c => c.name);
 
           if (allCourses.length > 0) {
+            capturedCoursesList = allCourses;
             rememberCourseUnits(allCourses);
             sendData('courses', allCourses);
             // اگر برنامه قبلاً ذخیره شده بود، واحد/نام را غنی کن
@@ -1356,13 +2031,13 @@
       triggerProactiveSync();
     }
     if (d.action === 'SARVESTAN_REFRESH_SCHEDULE') {
-      // درخواست سبک: فقط ۷۸
+      // درخواست سبک: فقط ۷۸ برای دو ترم اخیر
       (async () => {
         const sid = getSid();
         const t = getTicket();
         if (!sid || !t || isManualLogoutLocked()) return;
         const delay = (ms) => new Promise((r) => setTimeout(r, ms));
-        for (const termId of ['4042', '4041', '4051']) {
+        for (const termId of estimateInterceptorTermIds()) {
           await delay(300);
           const bmv = '<Root><N id="4" ft="7" fs="0" M="' + termId + '" F="' + termId + '"/></Root>';
           const reqBody = {
@@ -1386,6 +2061,9 @@
           }
         }
       })();
+    }
+    if (d.action === 'SARVESTAN_FETCH_REPORT_107') {
+      fetchReport107ForFaculties(Array.isArray(d.facultyCodes) ? d.facultyCodes : [], { force: Boolean(d.force) });
     }
   });
 
@@ -1476,20 +2154,17 @@
         await navForm('11130');
         await delay(250);
 
-        // ۲. گزارش‌های ViewReport با توالی مرورگر:
-        // ۸۸ (تأییدیه ثبت‌نام برای شناسایی ترم، مشخصات دانشجو B1/B2 و اساتید)
-        // ۷۷ (نتیجه ثبت‌نام برای اسامی قطعی اساتید و واحدها)
-        // ۷۸ (برنامه هفتگی برای ساعات و روزهای کلاس)
-        // ۴۲۸ (برنامه امتحانات)
+        // ۲. گزارش‌های ViewReport با توالی مرورگر (با تشخیص پویای دو ترم اخیر، بدون هاردکد):
+        const [curTermId, prevTermId] = estimateInterceptorTermIds();
         const viewReports = [
           { f: '88', term: null },
-          { f: '77', term: '4051' },
-          { f: '78', term: '4051' },
-          { f: '428', term: '4051' },
-          { f: '78', term: '4042' },
-          { f: '88', term: '4042' },
-          { f: '77', term: '4042' },
-          { f: '428', term: '4042' },
+          { f: '77', term: curTermId },
+          { f: '78', term: curTermId },
+          { f: '428', term: curTermId },
+          { f: '78', term: prevTermId },
+          { f: '88', term: prevTermId },
+          { f: '77', term: prevTermId },
+          { f: '428', term: prevTermId },
         ];
 
         let seqNum = 800000010;
@@ -1606,6 +2281,41 @@
             console.warn('[Sarvestan] F6524 fail', err);
           }
         }
+
+        // ۵. گزارش ۲۸۴ (در صورت نبود، نسخه قدیمی بدون L4، یا گذشت بیش از ۶ ساعت) + واکشی هدفمند ۱۰۷
+        const cached284 = safeReadLocalJson('sarvestan_live_curriculum_report');
+        const needs284 =
+          !cached284 ||
+          cached284.schemaVersion !== 2 ||
+          !cached284.programSignature ||
+          Date.now() - (Number(cached284.fetchedAt) || 0) > 6 * 60 * 60 * 1000;
+
+        if (needs284 && !userLoggedOut && !isManualLogoutLocked()) {
+          await delay(350);
+          try {
+            await navForm('284', { ft: '1' });
+            const req284 = {
+              rp: { ft: '1', f: '284', seq: String(seqNum++), subfrm: '0', sid, ct: '', sp: '{"UsrType":"0","TrmType":"2"}', ut: '0', c: 110015 },
+              t,
+              r: { Ra3: '0', BMu: '<Root/>', BMv: '<Root/>', AFek: '1' },
+              act: '08',
+              MaxHlp: 200
+            };
+            const txt284 = await postJson(`${apiOrigin}/frm/BAS0237_CMP_ViewReport/BAS0237_CMP_ViewReport.svc/`, req284);
+            processResponseData('BAS0237_CMP_ViewReport', txt284, JSON.stringify(req284));
+          } catch (err) {
+            console.warn('[Sarvestan] 284 fail', err);
+          }
+        }
+
+        const effective284 = capturedReport284 || safeReadLocalJson('sarvestan_live_curriculum_report');
+        const effectiveCourses = capturedCoursesList.length ? capturedCoursesList : (safeReadLocalJson('sarvestan_live_courses') || []);
+        const reqFacs = extractRequiredFacultiesInterceptor(effective284, effectiveCourses);
+        if (reqFacs.length > 0 && !userLoggedOut && !isManualLogoutLocked()) {
+          await delay(300);
+          await fetchReport107ForFaculties(reqFacs);
+        }
+
         console.log('[Sarvestan] clean proactive sync finished successfully');
       } catch (err) {
         console.warn('[Sarvestan] sync error', err);
