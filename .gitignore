@@ -22,6 +22,7 @@ parse_grades.js
 mockup.png
 scripts/*
 !scripts/pack-extension.ps1
+!scripts/sync-extension-parsers.mjs
 package/
 sarvestan-extension.zip
 

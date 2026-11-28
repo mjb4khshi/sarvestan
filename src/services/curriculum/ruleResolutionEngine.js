@@ -260,8 +260,15 @@ export function resolveCatalogRules(catalog, blueprintSignature, profile = {}) {
       const code = extractDigitsCode(courseEntry?.code || rawCode);
       if (!code) continue;
 
+      const rules = courseEntry?.rules || [];
+      const levelRules = rules.filter((r) => r?.scope?.level && String(r.scope.level) !== '0');
+      const levelIncompatible =
+        studentSig.level !== '0' &&
+        levelRules.length > 0 &&
+        levelRules.every((r) => String(r.scope.level) !== studentSig.level);
+
       const byType = { prereq: [], coreq: [], equiv: [], conflict: [] };
-      for (const r of courseEntry?.rules || []) {
+      for (const r of rules) {
         if (byType[r.relType]) byType[r.relType].push(r);
       }
 
@@ -303,6 +310,7 @@ export function resolveCatalogRules(catalog, blueprintSignature, profile = {}) {
         isElectiveCandidate: Boolean(
           courseEntry?.isElectiveCandidate || /انتخابی|اختیاری/.test(normCanonicalText(courseEntry?.courseType || '')),
         ),
+        levelIncompatible,
         overriddenNone: prereqWin.overriddenNone,
         strictNoWaiver: prereqWin.rows.some((r) => r.strictNoWaiver),
         prereqDnf,

@@ -609,6 +609,27 @@ function buildEffectiveHistoryWithOverrides(officialHistoryByCode, statusOverrid
   return { effectiveHistoryByCode: cloned, overrideKeySet };
 }
 
+function extractPrimaryElectivePrefixes(blueprint, studentSig) {
+  const faculty = studentSig?.facultyCode || '00';
+  const dept = studentSig?.deptCode || '000';
+  const deptPrefixes = new Set();
+  const facultyPrefixes = new Set();
+
+  for (const cat of blueprint?.categories || []) {
+    if (cat?.isOutside) continue;
+    for (const c of cat?.courses || []) {
+      const code = extractDigitsCode(c?.code);
+      if (code.length < 4) continue;
+      if (dept !== '000' && code.startsWith(dept)) {
+        deptPrefixes.add(code.slice(0, 4));
+      } else if (faculty !== '00' && code.startsWith(faculty)) {
+        facultyPrefixes.add(code.slice(0, 4));
+      }
+    }
+  }
+  return deptPrefixes.size > 0 ? deptPrefixes : facultyPrefixes;
+}
+
 /**
  * نقطهٔ ورود اصلی موتور خالص چارت و انتخاب واحد
  */
@@ -778,8 +799,11 @@ export function evaluateCurriculum({
     return entry;
   };
 
+  const blueprintOutsideSet = new Set();
   for (const cat of effectiveCategories) {
     for (const c of cat?.courses || []) {
+      const normC = normalizeCustomOrDigitCode(c.code);
+      if (cat.isOutside && normC) blueprintOutsideSet.add(normC);
       ensureCourseMeta({
         code: c.code,
         name: c.name,
@@ -887,6 +911,7 @@ export function evaluateCurriculum({
       equivalents: equivGraph.getEquivalentCodes(code).filter((c) => c !== code),
       overriddenNone: Boolean(resolvedRule?.overriddenNone),
       strictNoWaiver: Boolean(resolvedRule?.strictNoWaiver),
+      levelIncompatible: Boolean(resolvedRule?.levelIncompatible),
       historySummary: hist,
       dagLayer: 0,
       isOnCriticalPath: false,
@@ -923,6 +948,7 @@ export function evaluateCurriculum({
 
   // ۷. ساخت دسته‌های سرفصل با آمار دقیق واحد/درس (مصرف‌انحصاری برای جلوگیری از شمارش تکراری معادل‌ها)
   const consumedTranscriptCodes = new Set();
+  const consumedChartTranscriptCodes = new Set();
   const pinnedElectives = [...evaluatedMap.values()]
     .filter((c) => c.isPinnedElective)
     .sort((a, b) => a.code.localeCompare(b.code));
@@ -943,6 +969,7 @@ export function evaluateCurriculum({
         const creditKey = ev.matchedPassedCode || code;
         if (!consumedTranscriptCodes.has(creditKey)) {
           consumedTranscriptCodes.add(creditKey);
+          if (!cat.isOutside) consumedChartTranscriptCodes.add(creditKey);
           calcPassedCourses++;
           calcPassedUnits += ev.units || 0;
           if (ev.assumedPassed) calcAssumedPassedUnits += ev.units || 0;
@@ -953,6 +980,7 @@ export function evaluateCurriculum({
           : ev.equivalents.find((e) => effectiveHistoryByCode.get(e)?.isEnrolled) || code;
         if (!consumedTranscriptCodes.has(creditKey)) {
           consumedTranscriptCodes.add(creditKey);
+          if (!cat.isOutside) consumedChartTranscriptCodes.add(creditKey);
           calcEnrolledCourses++;
           calcEnrolledUnits += ev.units || 0;
         }
@@ -980,6 +1008,7 @@ export function evaluateCurriculum({
                 : ev.equivalents.find((e) => effectiveHistoryByCode.get(e)?.isEnrolled) || ev.code);
         if (consumedTranscriptCodes.has(creditKey)) continue;
         consumedTranscriptCodes.add(creditKey);
+        if (!cat.isOutside) consumedChartTranscriptCodes.add(creditKey);
         ev.inChart = true;
         ev.isOutside = false;
         evaluatedCourses.push(ev);
@@ -1026,23 +1055,48 @@ export function evaluateCurriculum({
     };
   });
 
-  // ۸. استخر دروس تخصصی انتخابی (از ۱۰۷ دانشکده دانشجو که هنوز پاس نشده‌اند)
-  const electivePool = [...evaluatedMap.values()]
+  // ۸. استخر دروس تخصصی انتخابی هم‌مقطع و هم‌گروه دانشجو (با جداسازی سایر گروه‌ها/مقاطع دانشکده)
+  const primaryElectivePrefixes = extractPrimaryElectivePrefixes(blueprint, studentSig);
+  const facultyElectives = [...evaluatedMap.values()]
     .filter((c) => {
       if (!c.isElectiveCandidate) return false;
       if (c.inChart) return false;
       if (c.status === ELIGIBILITY_STATUS.PASSED) return false;
+      if (c.levelIncompatible && !c.isPinnedElective) return false;
       if (studentFaculty && studentFaculty !== '00' && c.code.slice(0, 2) !== studentFaculty) return false;
       return true;
     })
     .sort((a, b) => a.code.localeCompare(b.code));
 
-  // ۹. دروس پاس‌شده یا در حال اخذی که زیر سرفصل ثابت ۲۸۴ قرار نگرفته‌اند (مثل عمومی انتخابی یا خارج از برنامه)
+  const electivePool = [];
+  const secondaryElectivePool = [];
+  for (const c of facultyElectives) {
+    const isPrimary =
+      c.isPinnedElective ||
+      primaryElectivePrefixes.size === 0 ||
+      primaryElectivePrefixes.has(c.code.slice(0, 4));
+    if (isPrimary) electivePool.push(c);
+    else secondaryElectivePool.push(c);
+  }
+
+  // ۹. دروس واقعی خارج از برنامه (فقط سوابق مستقیم دانشجو/دستی/۲۸۴، هرگز معادل‌های برنداشته کاتالوگ ۱۰۷)
   const outsideProgramCourses = [...evaluatedMap.values()]
-    .filter((c) => !c.inChart && (c.status === ELIGIBILITY_STATUS.PASSED || c.status === ELIGIBILITY_STATUS.ENROLLED))
+    .filter((c) => {
+      if (c.inChart) return false;
+      if (c.status !== ELIGIBILITY_STATUS.PASSED && c.status !== ELIGIBILITY_STATUS.ENROLLED) return false;
+      const inDirectStudentRecord =
+        effectiveHistoryByCode.has(c.code) ||
+        blueprintOutsideSet.has(c.code) ||
+        overrideKeySet.has(c.code) ||
+        c.isCustomManualCourse;
+      if (!inDirectStudentRecord) return false;
+      const clusterKeys = equivGraph.getEquivalentCodes(c.code);
+      if (clusterKeys.some((k) => consumedChartTranscriptCodes.has(k))) return false;
+      return true;
+    })
     .sort((a, b) => a.code.localeCompare(b.code));
 
-  // ۱۰. آمار کل واحدها (شامل دروس پاس‌شده/اخذشده که بیرون از ردیف‌های ثابت ۲۸۴ بوده‌اند بدون شمارش مضاعف)
+  // ۱۰. آمار کل واحدها (تفکیک دقیق واحدهای درون‌برنامه و خارج از برنامه بدون شمارش مضاعف)
   let calcChartPassedUnits = 0;
   let headerExtraPassedUnits = 0;
   let totalEnrolledUnits = 0;
@@ -1055,7 +1109,7 @@ export function evaluateCurriculum({
     totalAssumedPassedUnits += cat.assumedPassedUnits || 0;
   }
 
-  let extraTranscriptPassedUnits = 0;
+  let outsidePassedUnits = 0;
   for (const c of outsideProgramCourses) {
     const clusterKeys = equivGraph.getEquivalentCodes(c.code);
     const alreadyCounted = clusterKeys.some((k) => consumedTranscriptCodes.has(k));
@@ -1068,7 +1122,7 @@ export function evaluateCurriculum({
             : c.equivalents.find((e) => effectiveHistoryByCode.get(e)?.isEnrolled) || c.code);
     consumedTranscriptCodes.add(creditKey);
     if (c.status === ELIGIBILITY_STATUS.PASSED) {
-      extraTranscriptPassedUnits += c.units || 0;
+      outsidePassedUnits += c.units || 0;
       if (c.assumedPassed) totalAssumedPassedUnits += c.units || 0;
       if (!eligibilityBuckets.passed.some((x) => x.code === c.code)) {
         eligibilityBuckets.passed.push(c);
@@ -1080,7 +1134,8 @@ export function evaluateCurriculum({
       }
     }
   }
-  const totalPassedUnits = calcChartPassedUnits + Math.max(headerExtraPassedUnits, extraTranscriptPassedUnits);
+  const inProgramPassedUnits = calcChartPassedUnits + headerExtraPassedUnits;
+  const totalTranscriptPassedUnits = inProgramPassedUnits + outsidePassedUnits;
 
   // ۱۱. ساخت گراف DAG ضدحلقه (فقط یال‌های prereq) + مسیر بحرانی
   const dagNodeCodes = new Set(
@@ -1097,7 +1152,9 @@ export function evaluateCurriculum({
       studentSignature: studentSig,
       preferShift,
       totalUnitsRequired: Number(blueprint?.totalUnitsRequired) || 0,
-      passedUnits: totalPassedUnits,
+      passedUnits: inProgramPassedUnits,
+      outsidePassedUnits,
+      totalTranscriptPassedUnits,
       enrolledUnits: totalEnrolledUnits,
       assumedPassedUnits: totalAssumedPassedUnits,
       hasManualOverrides:
@@ -1114,6 +1171,8 @@ export function evaluateCurriculum({
     coursesByCode: coursesByCodeObj,
     eligibilityBuckets,
     electivePool,
+    secondaryElectivePool,
+    primaryElectivePrefixes: [...primaryElectivePrefixes].sort(),
     pinnedElectives,
     outsideProgramCourses,
     graph,
@@ -1282,6 +1341,7 @@ export function buildResolvedRulesSnapshot({
   blueprint,
   catalog,
   profile = {},
+  overrides = null,
 } = {}) {
   if (!blueprint || !catalog || (catalog.mode !== 'full_catalog' && catalog.mode !== 'resolved_snapshot')) {
     return null;
@@ -1289,6 +1349,13 @@ export function buildResolvedRulesSnapshot({
 
   const { resolvedMap, studentSig } = resolveCatalogRules(catalog, blueprint.signature, profile);
   const studentFaculty = studentSig.facultyCode;
+  const primaryPrefixes = extractPrimaryElectivePrefixes(blueprint, studentSig);
+
+  const pinnedSet = new Set(
+    (Array.isArray(overrides?.pinnedElectiveCodes) ? overrides.pinnedElectiveCodes : [])
+      .map(extractDigitsCode)
+      .filter(Boolean),
+  );
 
   const targetCodes = new Set();
   for (const cat of blueprint.categories || []) {
@@ -1297,16 +1364,32 @@ export function buildResolvedRulesSnapshot({
       if (code) targetCodes.add(code);
     }
   }
+  for (const pc of pinnedSet) targetCodes.add(pc);
+  for (const cc of Array.isArray(overrides?.customCourses) ? overrides.customCourses : []) {
+    for (const pr of Array.isArray(cc?.prereqCodes) ? cc.prereqCodes : []) {
+      const code = extractDigitsCode(pr);
+      if (code) targetCodes.add(code);
+    }
+  }
+
+  const secondaryElectiveTuples = [];
   for (const [code, r] of resolvedMap.entries()) {
-    if (r.isElectiveCandidate && (!studentFaculty || studentFaculty === '00' || code.slice(0, 2) === studentFaculty)) {
+    if (!r.isElectiveCandidate || r.levelIncompatible) continue;
+    if (studentFaculty && studentFaculty !== '00' && code.slice(0, 2) !== studentFaculty) continue;
+    const isPrimaryOrPinned =
+      pinnedSet.has(code) ||
+      primaryPrefixes.size === 0 ||
+      primaryPrefixes.has(code.slice(0, 4));
+    if (isPrimaryOrPinned) {
       targetCodes.add(code);
+    } else if (!targetCodes.has(code)) {
+      secondaryElectiveTuples.push([code, r.name || '', r.units || 0, r.courseType || '']);
     }
   }
 
   // تمام کدهای ارجاع‌شده درون DNF/هم‌نیاز/متضاد هم نام‌گذاری می‌شوند تا پیام UI در مقصد کامل باشد
   const referencedCodes = new Set(targetCodes);
   const resolvedByCourse = {};
-  const electiveSummaries = [];
 
   const compressMode = (mode) => (mode === REQUIREMENT_MODE.PASS_REQUIRED ? '' : mode);
 
@@ -1347,16 +1430,6 @@ export function buildResolvedRulesSnapshot({
       if (compact[k] === undefined) delete compact[k];
     });
     resolvedByCourse[code] = compact;
-
-    if (r.isElectiveCandidate) {
-      electiveSummaries.push({
-        code,
-        name: r.name,
-        units: r.units,
-        courseType: r.courseType,
-        scopePrefix: code.slice(0, 2),
-      });
-    }
   }
 
   // اسامی دروس ارجاع‌شده (پیش‌نیازهای خارج از چارت اگر نبودند)
@@ -1368,14 +1441,17 @@ export function buildResolvedRulesSnapshot({
     }
   }
 
-  return {
+  secondaryElectiveTuples.sort((a, b) => a[0].localeCompare(b[0]));
+
+  const snapshot = {
     v: 1,
     sig: studentSig.raw || `${studentSig.level}_${studentSig.shift}_${studentSig.programCode}_${studentSig.entryTerm}_${studentSig.applyTerm}`,
     fs: catalog.fetchedScopes || [],
     ms: catalog.missingScopes || [],
     at: Number(catalog.fetchedAt) || Date.now(),
     rbc: resolvedByCourse,
-    el: electiveSummaries,
-    en: Object.keys(extraNames).length ? extraNames : undefined,
   };
+  if (secondaryElectiveTuples.length) snapshot.el = secondaryElectiveTuples;
+  if (Object.keys(extraNames).length) snapshot.en = extraNames;
+  return snapshot;
 }

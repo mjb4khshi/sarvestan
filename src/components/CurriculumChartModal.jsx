@@ -144,6 +144,7 @@ export default function CurriculumChartModal({
 
   // همگام‌سازی قوانین ۱۰۷، ایمپورت/اکسپورت قالب و تاییدیه‌های درون‌مودال (بدون alert/confirm)
   const [refreshing107, setRefreshing107] = useState(false);
+  const [showAllFacultyElectives, setShowAllFacultyElectives] = useState(false);
   const [inlineNotice, setInlineNotice] = useState(null); // { tone: 'success'|'warn'|'danger'|'info', text }
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [pendingTemplateImport, setPendingTemplateImport] = useState(null);
@@ -213,6 +214,8 @@ export default function CurriculumChartModal({
     degreeTitle = 'برنامه آموزشی دانشجو',
     totalCredits = 0,
     passedCredits = 0,
+    outsidePassedCredits = 0,
+    totalTranscriptPassedCredits = 0,
     enrolledCredits = 0,
     remainingCredits = 0,
     progressPercent = 0,
@@ -232,6 +235,7 @@ export default function CurriculumChartModal({
       locked: [],
     },
     electivePool = [],
+    secondaryElectivePool = [],
     pinnedElectives = [],
     outsideProgramCourses = [],
     graph = { nodes: [], edges: [], dagLayers: [], criticalPathCodes: [] },
@@ -583,6 +587,11 @@ export default function CurriculumChartModal({
               </div>
               <p className="text-[11px] text-neutral truncate mt-0.5">
                 {degreeTitle} · {toFaDigits(totalCredits)} واحد مصوب
+                {outsidePassedCredits > 0 && (
+                  <span className="text-primary font-bold mr-1">
+                    (+{toFaDigits(outsidePassedCredits)} واحد خارج از برنامه)
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -855,6 +864,14 @@ export default function CurriculumChartModal({
                         <span className="text-[9px] text-primary mr-1">(+{toFaDigits(assumedPassedUnits)})</span>
                       )}
                     </p>
+                    {outsidePassedCredits > 0 && (
+                      <span
+                        className="text-[8.5px] text-neutral block mt-0.5 truncate"
+                        title={`کل کارنامه: ${toFaDigits(totalTranscriptPassedCredits)} واحد`}
+                      >
+                        +{toFaDigits(outsidePassedCredits)} و خارج برنامه
+                      </span>
+                    )}
                   </div>
                   <div className="rounded-xl p-2 bg-base/75 border border-base-500/20">
                     <span className="text-[9.5px] text-neutral block">ترم جاری</span>
@@ -1188,11 +1205,16 @@ export default function CurriculumChartModal({
                     ))}
 
                   {/* استخر دروس تخصصی انتخابی دانشکده (۱۰۷) */}
+                  {(() => {
+                    const visibleElectives = showAllFacultyElectives
+                      ? [...electivePool, ...secondaryElectivePool]
+                      : electivePool;
+                    return (
                   <div className="rounded-2xl bg-base-500/15 border border-accent/30 p-3 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h4 className="text-[12px] font-black text-base-content">
-                          استخر دروس تخصصی انتخابی دانشکده ({toFaDigits(electivePool.length)})
+                          استخر دروس تخصصی انتخابی دانشکده ({toFaDigits(visibleElectives.length)})
                         </h4>
                         {emptyElectiveCategory && (
                           <p className="text-[10px] text-neutral mt-0.5">
@@ -1205,23 +1227,36 @@ export default function CurriculumChartModal({
                           </p>
                         )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => openAddCustomCourse(emptyElectiveCategory?.name || '')}
-                        className="px-2 py-1 rounded-lg bg-accent-soft text-accent text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>درس دستی</span>
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {secondaryElectivePool.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setShowAllFacultyElectives((v) => !v)}
+                            className="px-2 py-1 rounded-lg bg-base-500/25 text-base-content text-[10px] font-bold cursor-pointer"
+                          >
+                            {showAllFacultyElectives
+                              ? 'فقط هم‌مقطع'
+                              : `نمایش همه دروس دانشکده (+${toFaDigits(secondaryElectivePool.length)})`}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openAddCustomCourse(emptyElectiveCategory?.name || '')}
+                          className="px-2 py-1 rounded-lg bg-accent-soft text-accent text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>درس دستی</span>
+                        </button>
+                      </div>
                     </div>
 
-                    {electivePool.length === 0 ? (
+                    {visibleElectives.length === 0 ? (
                       <p className="text-[11px] text-neutral">
                         در کاتالوگ کش‌شده فعلی درس تخصصی انتخابی بازی یافت نشد (برای دریافت استخر دانشکده دکمه «به‌روزرسانی ۱۰۷» را بزنید).
                       </p>
                     ) : (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[260px] overflow-y-auto pr-0.5 no-scrollbar">
-                        {electivePool.map((el) => {
+                        {visibleElectives.map((el) => {
                           const stMeta = STATUS_BADGE_MAP[el.status] || STATUS_BADGE_MAP[ELIGIBILITY_STATUS.LOCKED];
                           return (
                             <div
@@ -1265,6 +1300,8 @@ export default function CurriculumChartModal({
                       </div>
                     )}
                   </div>
+                    );
+                  })()}
 
                   {/* دروس قفل مرتب بر اساس نزدیک‌ترین مسیر باز شدن */}
                   {eligibilityBuckets.locked.length > 0 && (

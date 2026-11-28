@@ -111,6 +111,7 @@ export function exportSnapshotBundle({ shrinkPhoto = false } = {}) {
           blueprint: canon.blueprint,
           catalog: canon.catalog,
           profile: bundle.data.sarvestan_live_profile || {},
+          overrides: bundle.data[CURRICULUM_OVERRIDES_KEY] || null,
         });
         if (snap) {
           bundle.data[QR_RESOLVED_RULES_KEY] = snap;

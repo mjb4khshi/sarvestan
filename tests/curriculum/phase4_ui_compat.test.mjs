@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { registerHooks } from 'node:module';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 registerHooks({
@@ -266,4 +267,188 @@ test('Phase 4: passedUnits & enrolledUnits include electives/outside courses and
     .reduce((s, c) => s + (c.units || 0), 0);
   assert.equal(enrolledBucketUnits, 16);
   assert.equal(allCoursesEnrolledUnits, 16);
+});
+
+test('Bug 2 & 4 regression: outsideProgramCourses excludes phantom 107 equivs and matched chart equivs, and meta separates outsidePassedUnits', async () => {
+  const { storage } = makeMemStorage();
+  globalThis.localStorage = storage;
+
+  const { buildCurriculumState } = await import('../../src/services/curriculumEngine.js');
+
+  const curriculumReport = {
+    schemaVersion: 2,
+    programSignature: {
+      raw: '3_0_666056_4041_4041',
+      level: '3',
+      shift: '0',
+      programCode: '666056',
+      deptCode: '666',
+      facultyCode: '66',
+      entryTerm: 4041,
+      applyTerm: 4041,
+    },
+    officialEquivalences: [{ courseCode: '5514001', equivCode: '5514128', equivName: 'اندیشه اسلامی ۱' }],
+    categories: [
+      {
+        title: 'دروس عمومی',
+        minCourses: 1, maxCourses: 2, passedCourses: 1,
+        minUnits: 2, maxUnits: 4, passedUnits: 2,
+        isOutside: false, isElectivePoolOnly: false,
+        courses: [
+          { code: '5514001', name: 'معارف اسلامی ۱', units: 2, isPassed: true, status: 'قبول', equivCode: '5514128', termId: '4041' },
+        ],
+      },
+    ],
+  };
+
+  // 21 catalog equivalents on 5514001 that the student NEVER took
+  const phantomEquivTargets = Array.from({ length: 21 }, (_, i) => ({
+    slot: 1,
+    code: String(5514200 + i),
+    mode: 'EQUIV',
+  }));
+  const fac55Courses = {
+    5514001: {
+      code: '5514001',
+      name: 'معارف اسلامی ۱',
+      units: 2,
+      rules: [
+        { relType: 'equiv', scope: { level: '3', shift: '0', programCode: '000000' }, entryTerm: 0, applyTerm: 0, targets: phantomEquivTargets.slice(0, 4) },
+      ],
+    },
+  };
+  for (let i = 0; i < 21; i++) {
+    const eqCode = String(5514200 + i);
+    fac55Courses[eqCode] = {
+      code: eqCode,
+      name: `معادل خیالی ${i + 1}`,
+      units: 2,
+      rules: [{ relType: 'equiv', scope: { level: '3', shift: '0', programCode: '000000' }, entryTerm: 0, applyTerm: 0, targets: [{ slot: 1, code: '5514001', mode: 'EQUIV' }] }],
+    };
+  }
+
+  const report107Index = {
+    schemaVersion: 1,
+    universityId: 'kntu',
+    faculties: {
+      55: { fetchedAt: Date.now(), courses: fac55Courses },
+    },
+  };
+
+  // Student passed 5514128 (matched onto 5514001) AND real outside course 4210115 (3 units)
+  const courses = [
+    { code: '5514128', name: 'اندیشه اسلامی ۱', units: 2, grade: 18, passed: true, termId: '4041' },
+    { code: '4210115', name: 'آزمایشگاه خارج برنامه', units: 3, grade: 17, passed: true, termId: '4042' },
+  ];
+
+  const state = buildCurriculumState(courses, {}, null, curriculumReport, { report107Index });
+  assert.deepEqual(state.outsideProgramCourses.map((c) => c.code), ['4210115']);
+  assert.equal(state.passedCredits, 2);
+  assert.equal(state.outsidePassedCredits, 3);
+  assert.equal(state.totalTranscriptPassedCredits, 5);
+  assert.equal(state.meta.passedUnits, 2);
+  assert.equal(state.meta.outsidePassedUnits, 3);
+  assert.equal(state.meta.totalTranscriptPassedUnits, 5);
+});
+
+test('Bug 3 regression: 213 electives filter Master/PhD levels & non-primary prefixes, preserve pinned in QR snapshot < 2800B gzipped', async () => {
+  const { adaptBehestan2ToCanonical } = await import('../../src/services/adapter/behestan2CurriculumAdapter.js');
+  const { evaluateCurriculum, buildResolvedRulesSnapshot } = await import('../../src/services/curriculum/index.js');
+
+  const chartCourses = Array.from({ length: 30 }, (_, i) => ({
+    code: String(6660001 + i),
+    name: `درس تخصصی ${i + 1}`,
+    units: 3,
+    isPassed: i < 10,
+    status: i < 10 ? 'قبول' : '',
+  }));
+
+  const curriculumReport = {
+    schemaVersion: 2,
+    programSignature: {
+      raw: '3_0_666056_4041_4041',
+      level: '3',
+      shift: '0',
+      programCode: '666056',
+      deptCode: '666',
+      facultyCode: '66',
+      entryTerm: 4041,
+      applyTerm: 4041,
+    },
+    categories: [
+      { title: 'دروس تخصصی', minCourses: 30, maxCourses: 30, passedCourses: 10, minUnits: 90, maxUnits: 90, passedUnits: 30, isOutside: false, isElectivePoolOnly: false, courses: chartCourses },
+      { title: 'دروس تخصصی انتخابی', minCourses: 4, maxCourses: 6, passedCourses: 0, minUnits: 12, maxUnits: 18, passedUnits: 0, isOutside: false, isElectivePoolOnly: true, courses: [] },
+    ],
+  };
+
+  const fac66Courses = {};
+  for (const cc of chartCourses) {
+    fac66Courses[cc.code] = { code: cc.code, name: cc.name, units: 3, courseType: 'تخصصی', isElectiveCandidate: false, rules: [] };
+  }
+  // 25 primary bachelor electives (6660101..6660125)
+  for (let i = 0; i < 25; i++) {
+    const code = String(6660101 + i);
+    fac66Courses[code] = {
+      code,
+      name: `انتخابی کارشناسی ${i + 1}`,
+      units: 3,
+      courseType: 'تخصصی انتخابی',
+      isElectiveCandidate: true,
+      rules: [{ relType: 'prereq', scope: { level: '3', shift: '0', programCode: '666056' }, entryTerm: 4041, applyTerm: 4041, targets: [{ slot: 1, code: '6660001', mode: 'PASS_REQUIRED' }] }],
+    };
+  }
+  // 40 Master's/PhD electives (level 4 / 6)
+  for (let i = 0; i < 40; i++) {
+    const code = String(6664001 + i);
+    fac66Courses[code] = {
+      code,
+      name: `درس تحصیلات تکمیلی ${i + 1}`,
+      units: 3,
+      courseType: 'تخصصی انتخابی',
+      isElectiveCandidate: true,
+      rules: [{ relType: 'prereq', scope: { level: i % 2 === 0 ? '4' : '6', shift: '0', programCode: '666400' }, entryTerm: 4041, applyTerm: 4041, targets: [{ slot: 1, code: '6660001', mode: 'PASS_REQUIRED' }] }],
+    };
+  }
+  // 148 secondary-prefix electives (6662/6684/6686/6688) with no level tag
+  const otherPrefixes = ['6662', '6684', '6686', '6688'];
+  for (let i = 0; i < 148; i++) {
+    const pfx = otherPrefixes[i % otherPrefixes.length];
+    const code = `${pfx}${String(100 + i).padStart(3, '0')}`;
+    fac66Courses[code] = {
+      code,
+      name: `انتخابی گرایش دیگر ${i + 1}`,
+      units: 3,
+      courseType: 'تخصصی انتخابی',
+      isElectiveCandidate: true,
+      rules: [],
+    };
+  }
+
+  const report107Index = {
+    schemaVersion: 1,
+    universityId: 'kntu',
+    faculties: { 66: { fetchedAt: Date.now(), courses: fac66Courses } },
+  };
+  const overrides = { statusOverrides: {}, customCourses: [], pinnedElectiveCodes: ['6662100'] };
+  const canon = adaptBehestan2ToCanonical({ curriculumReport, report107Index, profile: {} });
+
+  const evalRes = evaluateCurriculum({ ...canon, curriculumOverrides: overrides });
+  // Only 25 primary + 1 pinned = 26 in default electivePool; ZERO level 4/6 courses
+  assert.equal(evalRes.electivePool.length, 26);
+  assert.equal(evalRes.secondaryElectivePool.length, 147);
+  assert.ok(!evalRes.electivePool.some((c) => c.code.startsWith('6664')));
+  assert.ok(!evalRes.secondaryElectivePool.some((c) => c.code.startsWith('6664')));
+
+  const qrSnap = buildResolvedRulesSnapshot({ blueprint: canon.blueprint, catalog: canon.catalog, profile: {}, overrides });
+  assert.ok(qrSnap.rbc['6662100'], 'Pinned secondary elective must stay in rbc');
+  assert.ok(!qrSnap.rbc['6662101'], 'Unpinned secondary electives should not duplicate into rbc');
+  assert.ok(Array.isArray(qrSnap.el) && Array.isArray(qrSnap.el[0]), 'el must be compact tuple array');
+  const gzBytes = zlib.gzipSync(Buffer.from(JSON.stringify(qrSnap), 'utf8')).byteLength;
+  assert.ok(gzBytes < 2800, `Expected 213-elective QR snapshot gzip < 2800B, got ${gzBytes}B`);
+
+  // Verify destination QR decoding keeps identical electivePool
+  const destCanon = adaptBehestan2ToCanonical({ curriculumReport, qrResolvedRules: qrSnap, profile: {} });
+  const destRes = evaluateCurriculum({ ...destCanon, curriculumOverrides: overrides });
+  assert.equal(destRes.electivePool.length, evalRes.electivePool.length);
+  assert.equal(destRes.secondaryElectivePool.length, evalRes.secondaryElectivePool.length);
 });
