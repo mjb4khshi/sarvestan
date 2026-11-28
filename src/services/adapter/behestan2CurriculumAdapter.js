@@ -255,7 +255,18 @@ export function adaptRuleCatalog({
       missingScopes: Array.isArray(qrResolvedRules.ms) ? qrResolvedRules.ms : [],
       fetchedAt: qrResolvedRules.at || null,
       resolvedByCourse: qrResolvedRules.rbc || {},
-      electiveSummaries: qrResolvedRules.el || [],
+      electiveSummaries: Array.isArray(qrResolvedRules.el)
+        ? qrResolvedRules.el.map((item) =>
+            Array.isArray(item)
+              ? {
+                  code: String(item[0] || ''),
+                  name: item[1] || '',
+                  units: Number(item[2]) || 0,
+                  courseType: item[3] || '',
+                }
+              : item,
+          )
+        : [],
       extraNames: qrResolvedRules.en || {},
     };
   }
