@@ -422,7 +422,7 @@ test('Realistic 52-course chart + elective pool produces compact QR snapshot (<4
   // ۱۲ درس تخصصی انتخابی دانشکده ۶۶ برای استخر انتخابی
   const electiveCodes = [];
   for (let k = 1; k <= 12; k++) {
-    const ec = `669${String(k).padStart(3, '0')}`;
+    const ec = `66109${String(k).padStart(2, '0')}`;
     electiveCodes.push(ec);
     report107CoursesByFaculty['66'][ec] = {
       code: ec, name: `اختیاری تخصصی ${k}`, units: 3, practicalUnits: 0,
@@ -489,11 +489,26 @@ test('Realistic 52-course chart + elective pool produces compact QR snapshot (<4
     assert.equal(resQr.meta.coverageStatus.fallbackMode, FALLBACK_MODES.QR_SNAPSHOT);
 
     // تمام بخش‌های چارت، دسته‌ها، استخر اختیاری، گراف و سبد باید دقیقاً یکسان باشند
-    assert.deepEqual(resQr.categories, resFull.categories);
-    assert.deepEqual(resQr.eligibilityBuckets, resFull.eligibilityBuckets);
+    // (فیلد courseType برای دروس داخل ۲۸۴ از اسنپ‌شات QR حذف می‌شود تا حجم QR کوچک بماند)
+    const stripChartCourseType = (cats) =>
+      cats.map((cat) => ({
+        ...cat,
+        courses: (cat.courses || []).map((c) => ({ ...c, courseType: '' })),
+      }));
+    const stripMapCourseType = (list) =>
+      (list || []).map((c) => (c.inChart ? { ...c, courseType: '' } : c));
+
+    assert.deepEqual(stripChartCourseType(resQr.categories), stripChartCourseType(resFull.categories));
+    assert.deepEqual(
+      Object.fromEntries(Object.entries(resQr.eligibilityBuckets).map(([k, v]) => [k, stripMapCourseType(v)])),
+      Object.fromEntries(Object.entries(resFull.eligibilityBuckets).map(([k, v]) => [k, stripMapCourseType(v)])),
+    );
     assert.deepEqual(resQr.electivePool, resFull.electivePool);
     assert.deepEqual(resQr.outsideProgramCourses, resFull.outsideProgramCourses);
-    assert.deepEqual(resQr.graph, resFull.graph);
+    assert.deepEqual(
+      { ...resQr.graph, nodes: stripMapCourseType(resQr.graph.nodes) },
+      { ...resFull.graph, nodes: stripMapCourseType(resFull.graph.nodes) },
+    );
 
     // سبد پیشنهادی ترکیبی از درس عادی باز + درس اختیاری + جفت متضاد
     const sampleBasket = [baseCourses[25].code, baseCourses[26].code, electiveCodes[5]];

@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   Search,
   LayoutDashboard,
@@ -88,10 +90,14 @@ export default function CommandPalette({ isOpen, onClose, onNavigate, onSelectSe
     .filter((t) => !normQ || t.persianName.includes(query) || t.name.toLowerCase().includes(query.toLowerCase()))
     .slice(0, normQ ? 8 : 4);
 
-  return (
+  useBodyScrollLock(isOpen);
+
+  if (!isOpen || typeof document === 'undefined') return null;
+
+  return createPortal(
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[110] flex items-start justify-center pt-16 sm:pt-24 p-4 bg-black/70 backdrop-blur-md"
+      className="fixed inset-0 z-[1100] flex items-start justify-center pt-16 sm:pt-24 p-4 bg-black/70"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.96, y: -15 }}
@@ -276,6 +282,7 @@ export default function CommandPalette({ isOpen, onClose, onNavigate, onSelectSe
           )}
         </div>
       </motion.div>
-    </div>
+    </div>,
+    document.body,
   );
 }

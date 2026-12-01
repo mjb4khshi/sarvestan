@@ -967,9 +967,9 @@ export function evaluateCurriculum({
       const ev = evaluatedMap.get(code);
       if (ev && ev.status === ELIGIBILITY_STATUS.PASSED) {
         const creditKey = ev.matchedPassedCode || code;
-        if (!consumedTranscriptCodes.has(creditKey)) {
+        if (!cat.isOutside && !consumedTranscriptCodes.has(creditKey)) {
           consumedTranscriptCodes.add(creditKey);
-          if (!cat.isOutside) consumedChartTranscriptCodes.add(creditKey);
+          consumedChartTranscriptCodes.add(creditKey);
           calcPassedCourses++;
           calcPassedUnits += ev.units || 0;
           if (ev.assumedPassed) calcAssumedPassedUnits += ev.units || 0;
@@ -978,9 +978,9 @@ export function evaluateCurriculum({
         const creditKey = effectiveHistoryByCode.has(code)
           ? code
           : ev.equivalents.find((e) => effectiveHistoryByCode.get(e)?.isEnrolled) || code;
-        if (!consumedTranscriptCodes.has(creditKey)) {
+        if (!cat.isOutside && !consumedTranscriptCodes.has(creditKey)) {
           consumedTranscriptCodes.add(creditKey);
-          if (!cat.isOutside) consumedChartTranscriptCodes.add(creditKey);
+          consumedChartTranscriptCodes.add(creditKey);
           calcEnrolledCourses++;
           calcEnrolledUnits += ev.units || 0;
         }
@@ -1099,17 +1099,19 @@ export function evaluateCurriculum({
   // ۱۰. آمار کل واحدها (تفکیک دقیق واحدهای درون‌برنامه و خارج از برنامه بدون شمارش مضاعف)
   let calcChartPassedUnits = 0;
   let headerExtraPassedUnits = 0;
-  let totalEnrolledUnits = 0;
-  let totalAssumedPassedUnits = 0;
+  let inProgramEnrolledUnits = 0;
+  let assumedInProgramUnits = 0;
   for (const cat of categories) {
     if (cat.isOutside) continue;
     calcChartPassedUnits += cat._calcPassedUnits || 0;
     headerExtraPassedUnits += cat._headerExtraPassedUnits || 0;
-    totalEnrolledUnits += cat.enrolledUnits || 0;
-    totalAssumedPassedUnits += cat.assumedPassedUnits || 0;
+    inProgramEnrolledUnits += cat.enrolledUnits || 0;
+    assumedInProgramUnits += cat.assumedPassedUnits || 0;
   }
 
   let outsidePassedUnits = 0;
+  let outsideEnrolledUnits = 0;
+  let assumedOutsideUnits = 0;
   for (const c of outsideProgramCourses) {
     const clusterKeys = equivGraph.getEquivalentCodes(c.code);
     const alreadyCounted = clusterKeys.some((k) => consumedTranscriptCodes.has(k));
@@ -1123,12 +1125,12 @@ export function evaluateCurriculum({
     consumedTranscriptCodes.add(creditKey);
     if (c.status === ELIGIBILITY_STATUS.PASSED) {
       outsidePassedUnits += c.units || 0;
-      if (c.assumedPassed) totalAssumedPassedUnits += c.units || 0;
+      if (c.assumedPassed) assumedOutsideUnits += c.units || 0;
       if (!eligibilityBuckets.passed.some((x) => x.code === c.code)) {
         eligibilityBuckets.passed.push(c);
       }
     } else if (c.status === ELIGIBILITY_STATUS.ENROLLED) {
-      totalEnrolledUnits += c.units || 0;
+      outsideEnrolledUnits += c.units || 0;
       if (!eligibilityBuckets.enrolled.some((x) => x.code === c.code)) {
         eligibilityBuckets.enrolled.push(c);
       }
@@ -1136,6 +1138,8 @@ export function evaluateCurriculum({
   }
   const inProgramPassedUnits = calcChartPassedUnits + headerExtraPassedUnits;
   const totalTranscriptPassedUnits = inProgramPassedUnits + outsidePassedUnits;
+  const totalEnrolledUnits = inProgramEnrolledUnits + outsideEnrolledUnits;
+  const totalAssumedPassedUnits = assumedInProgramUnits + assumedOutsideUnits;
 
   // ۱۱. ساخت گراف DAG ضدحلقه (فقط یال‌های prereq) + مسیر بحرانی
   const dagNodeCodes = new Set(
@@ -1156,7 +1160,11 @@ export function evaluateCurriculum({
       outsidePassedUnits,
       totalTranscriptPassedUnits,
       enrolledUnits: totalEnrolledUnits,
+      inProgramEnrolledUnits,
+      outsideEnrolledUnits,
       assumedPassedUnits: totalAssumedPassedUnits,
+      assumedInProgramUnits,
+      assumedOutsideUnits,
       hasManualOverrides:
         hasAnyOverride || normalizedCustomCourses.length > 0 || pinnedElectives.length > 0,
       coverageStatus: {
@@ -1357,11 +1365,15 @@ export function buildResolvedRulesSnapshot({
       .filter(Boolean),
   );
 
+  const blueprintCodeSet = new Set();
   const targetCodes = new Set();
   for (const cat of blueprint.categories || []) {
     for (const c of cat.courses || []) {
       const code = extractDigitsCode(c.code);
-      if (code) targetCodes.add(code);
+      if (code) {
+        blueprintCodeSet.add(code);
+        targetCodes.add(code);
+      }
     }
   }
   for (const pc of pinnedSet) targetCodes.add(pc);
@@ -1372,7 +1384,6 @@ export function buildResolvedRulesSnapshot({
     }
   }
 
-  const secondaryElectiveTuples = [];
   for (const [code, r] of resolvedMap.entries()) {
     if (!r.isElectiveCandidate || r.levelIncompatible) continue;
     if (studentFaculty && studentFaculty !== '00' && code.slice(0, 2) !== studentFaculty) continue;
@@ -1382,8 +1393,6 @@ export function buildResolvedRulesSnapshot({
       primaryPrefixes.has(code.slice(0, 4));
     if (isPrimaryOrPinned) {
       targetCodes.add(code);
-    } else if (!targetCodes.has(code)) {
-      secondaryElectiveTuples.push([code, r.name || '', r.units || 0, r.courseType || '']);
     }
   }
 
@@ -1406,11 +1415,11 @@ export function buildResolvedRulesSnapshot({
     for (const x of r.conflicts || []) referencedCodes.add(x);
     for (const e of r.equivTargets || []) referencedCodes.add(e);
 
+    const isInBlueprint = blueprintCodeSet.has(code);
     const compact = {
-      c: code,
-      n: r.name || undefined,
-      u: r.units || undefined,
-      t: r.courseType || undefined,
+      n: !isInBlueprint && r.name ? r.name : undefined,
+      u: !isInBlueprint && r.units ? r.units : undefined,
+      t: !isInBlueprint && r.courseType ? r.courseType : undefined,
       el: r.isElectiveCandidate ? 1 : undefined,
       on: r.overriddenNone ? 1 : undefined,
       sn: r.strictNoWaiver ? 1 : undefined,
@@ -1441,8 +1450,6 @@ export function buildResolvedRulesSnapshot({
     }
   }
 
-  secondaryElectiveTuples.sort((a, b) => a[0].localeCompare(b[0]));
-
   const snapshot = {
     v: 1,
     sig: studentSig.raw || `${studentSig.level}_${studentSig.shift}_${studentSig.programCode}_${studentSig.entryTerm}_${studentSig.applyTerm}`,
@@ -1451,7 +1458,6 @@ export function buildResolvedRulesSnapshot({
     at: Number(catalog.fetchedAt) || Date.now(),
     rbc: resolvedByCourse,
   };
-  if (secondaryElectiveTuples.length) snapshot.el = secondaryElectiveTuples;
   if (Object.keys(extraNames).length) snapshot.en = extraNames;
   return snapshot;
 }

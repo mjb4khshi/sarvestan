@@ -463,6 +463,8 @@ export function buildCurriculumState(
   const outsidePassedCredits = evalResult.meta.outsidePassedUnits || 0;
   const totalTranscriptPassedCredits = evalResult.meta.totalTranscriptPassedUnits || passedCredits + outsidePassedCredits;
   const enrolledCredits = evalResult.meta.enrolledUnits || 0;
+  const assumedInProgramUnits = evalResult.meta.assumedInProgramUnits ?? evalResult.meta.assumedPassedUnits ?? 0;
+  const assumedOutsideUnits = evalResult.meta.assumedOutsideUnits || 0;
   const totalCredits = resolveTotalDegreeCredits(
     profile,
     curriculumStats,
@@ -495,6 +497,8 @@ export function buildCurriculumState(
     outsidePassedCredits,
     totalTranscriptPassedCredits,
     enrolledCredits,
+    assumedInProgramUnits,
+    assumedOutsideUnits,
     remainingCredits,
     progressPercent,
     availableCount:

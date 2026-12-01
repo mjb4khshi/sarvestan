@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   X,
   QrCode,
@@ -94,11 +96,13 @@ export default function AnimatedQrExportModal({ isOpen, onClose }) {
     downloadJsonBundle(bundle);
   };
 
-  if (!isOpen) return null;
+  useBodyScrollLock(isOpen);
 
-  return (
+  if (!isOpen || typeof document === 'undefined') return null;
+
+  return createPortal(
     <AnimatePresence>
-      <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 overflow-y-auto bg-black/75 backdrop-blur-md">
+      <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 overflow-y-auto bg-black/75">
         <motion.div
           initial={{ opacity: 0, scale: 0.94, y: 16 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -262,6 +266,7 @@ export default function AnimatedQrExportModal({ isOpen, onClose }) {
           )}
         </motion.div>
       </div>
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

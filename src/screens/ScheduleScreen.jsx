@@ -1,5 +1,7 @@
-import { useState, useEffect, useRef } from 'react';
+import { memo, useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   CalendarDays,
   Table2,
@@ -103,7 +105,7 @@ const softBadgeTone = {
   secondary: 'bg-secondary-soft text-secondary',
 };
 
-export default function ScheduleScreen({ initialView = 'cards', onViewChange }) {
+function ScheduleScreen({ initialView = 'cards', onViewChange }) {
   const { currentThemeMeta } = useTheme();
   const { isBatMode } = useBatMode();
   const [activeTab, setActiveTab] = useState(initialView);
@@ -155,6 +157,7 @@ export default function ScheduleScreen({ initialView = 'cards', onViewChange }) 
   const [storyPreview, setStoryPreview] = useState(null); // { url, canvas }
   const [storyToast, setStoryToast] = useState('');
   const [storyCopied, setStoryCopied] = useState(false);
+  useBodyScrollLock(Boolean(storyPreview));
 
   // وضعیت‌های مربوط به ویرایش دروس و امتحانات
   const [editingCourse, setEditingCourse] = useState(null);
@@ -482,6 +485,13 @@ export default function ScheduleScreen({ initialView = 'cards', onViewChange }) 
         {/* سوییچر ۳گانه بین روزانه، ماتریس هفتگی و امتحانات */}
         <div className="sarv-seg w-full relative" dir="rtl">
 
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1 bottom-1 right-1 w-[calc((100%-8px)/3)] rounded-xl bg-primary shadow-xs transition-transform duration-200 ease-out"
+            style={{
+              transform: `translate3d(${activeTab === 'cards' ? '0%' : activeTab === 'matrix' ? '-100%' : '-200%'}, 0, 0)`,
+            }}
+          />
           <button
             type="button"
             onClick={() => handleTabChange('cards')}
@@ -491,14 +501,6 @@ export default function ScheduleScreen({ initialView = 'cards', onViewChange }) 
                 : 'text-neutral hover:text-base-content font-medium'
             }`}
           >
-            {activeTab === 'cards' && (
-              <motion.div
-                layoutId="scheduleTabIndicator"
-                className="absolute inset-0 bg-primary rounded-xl shadow-xs -z-10"
-                layout="position"
-                    transition={{ type: 'tween', duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              />
-            )}
             <span className="relative z-10 inline-flex items-center gap-1.5">
               <CalendarDays className="w-3.5 h-3.5" />
               نمای روزانه
@@ -514,14 +516,6 @@ export default function ScheduleScreen({ initialView = 'cards', onViewChange }) 
                 : 'text-neutral hover:text-base-content font-medium'
             }`}
           >
-            {activeTab === 'matrix' && (
-              <motion.div
-                layoutId="scheduleTabIndicator"
-                className="absolute inset-0 bg-primary rounded-xl shadow-xs -z-10"
-                layout="position"
-                    transition={{ type: 'tween', duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              />
-            )}
             <span className="relative z-10 inline-flex items-center gap-1.5">
               {isAut ? <Clock className="w-3.5 h-3.5" /> : <Table2 className="w-3.5 h-3.5" />}
               {isAut ? 'برنامه هفتگی' : 'جدول هفتگی'}
@@ -537,14 +531,6 @@ export default function ScheduleScreen({ initialView = 'cards', onViewChange }) 
                 : 'text-neutral hover:text-base-content font-medium'
             }`}
           >
-            {activeTab === 'exams' && (
-              <motion.div
-                layoutId="scheduleTabIndicator"
-                className="absolute inset-0 bg-primary rounded-xl shadow-xs -z-10"
-                layout="position"
-                    transition={{ type: 'tween', duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              />
-            )}
             <span className="relative z-10 inline-flex items-center gap-1.5">
               <Timer className="w-3.5 h-3.5" />
               امتحانات
@@ -597,17 +583,10 @@ export default function ScheduleScreen({ initialView = 'cards', onViewChange }) 
                 onClick={() => setSelectedDayIndex(null)}
                 className={`relative px-3 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap transition-colors select-none shrink-0 ${
                   selectedDayIndex === null
-                    ? 'text-primary-content'
+                    ? 'bg-primary text-primary-content shadow-sm'
                     : 'text-neutral hover:text-base-content'
                 }`}
               >
-                {selectedDayIndex === null && (
-                  <motion.span
-                    layoutId="dayActivePill"
-                    className="absolute inset-0 bg-primary rounded-xl z-0 shadow-sm"
-                    transition={{ type: 'tween', duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
-                  />
-                )}
                 <span className="relative z-10">همه روزها</span>
               </button>
 
@@ -626,17 +605,10 @@ export default function ScheduleScreen({ initialView = 'cards', onViewChange }) 
                   onClick={() => setSelectedDayIndex(isSelected ? null : idx)}
                   className={`relative px-3 py-1.5 rounded-xl text-[11px] whitespace-nowrap flex items-center gap-1.5 transition-colors select-none cursor-pointer shrink-0 ${
                     isSelected
-                      ? 'text-primary-content font-bold'
+                      ? 'bg-primary text-primary-content font-bold shadow-sm'
                       : 'text-neutral hover:text-base-content font-medium'
                   }`}
                 >
-                  {isSelected && (
-                    <motion.span
-                      layoutId="dayActivePill"
-                      className="absolute inset-0 bg-primary rounded-xl z-0 shadow-sm"
-                      transition={{ type: 'tween', duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
-                    />
-                  )}
                   <span className="relative z-10">{day}</span>
                   {dayClassesCount > 0 && (
                     <span
@@ -665,17 +637,10 @@ export default function ScheduleScreen({ initialView = 'cards', onViewChange }) 
                   onClick={() => setSelectedDayIndex(isSelected ? null : 'unscheduled')}
                   className={`relative px-3 py-1.5 rounded-xl text-[11px] whitespace-nowrap flex items-center gap-1.5 transition-colors select-none cursor-pointer shrink-0 ${
                     isSelected
-                      ? 'text-primary-content font-bold'
+                      ? 'bg-primary text-primary-content font-bold shadow-sm'
                       : 'text-neutral hover:text-base-content font-medium'
                   }`}
                 >
-                  {isSelected && (
-                    <motion.span
-                      layoutId="dayActivePill"
-                      className="absolute inset-0 bg-primary rounded-xl z-0 shadow-sm"
-                      transition={{ type: 'tween', duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
-                    />
-                  )}
                   <span className="relative z-10">پروژه و سایر</span>
                   <span
                     className={`relative z-10 w-4 h-4 rounded-full text-[9px] grid place-items-center font-mono ${
@@ -1538,26 +1503,28 @@ export default function ScheduleScreen({ initialView = 'cards', onViewChange }) 
       />
 
       {/* مودال پیش‌نمایش تصویر سریع استوری (Quick Story Share) */}
-      <AnimatePresence>
-        {storyPreview && (
-          <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => {
-                setStoryPreview(null);
-                setStoryToast('');
-              }}
-              className="absolute inset-0 bg-black/75 backdrop-blur-md"
-            />
-            <motion.div
-              initial={{ y: '40%', opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: '30%', opacity: 0 }}
-              transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-              className="relative z-10 w-full max-w-[440px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 shadow-2xl max-h-[92vh] flex flex-col"
-            >
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {storyPreview && (
+              <div className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center p-0 sm:p-4">
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={() => {
+                    setStoryPreview(null);
+                    setStoryToast('');
+                  }}
+                  className="absolute inset-0 bg-black/75"
+                />
+                <motion.div
+                  initial={{ y: '40%', opacity: 0 }}
+                  animate={{ y: 0, opacity: 1 }}
+                  exit={{ y: '30%', opacity: 0 }}
+                  transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+                  className="relative z-10 w-full max-w-[440px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 pb-[env(safe-area-inset-bottom,16px)] sm:pb-4 shadow-2xl max-h-[92dvh] flex flex-col"
+                >
               <div className="flex items-center justify-between pb-3 border-b border-base-500/30 shrink-0">
                 <div className="flex items-center gap-2">
                   <div className="w-8 h-8 rounded-xl bg-accent-soft text-accent grid place-items-center">
@@ -1681,7 +1648,9 @@ export default function ScheduleScreen({ initialView = 'cards', onViewChange }) 
             </motion.div>
           </div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
 
       {/* مودال ویرایش و افزودن نوبت امتحان */}
       <ExamEditModal
@@ -1708,3 +1677,5 @@ export default function ScheduleScreen({ initialView = 'cards', onViewChange }) 
     </div>
   );
 }
+
+export default memo(ScheduleScreen);

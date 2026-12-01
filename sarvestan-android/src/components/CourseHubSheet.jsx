@@ -88,13 +88,13 @@ export default function CourseHubSheet({
 
   const content = (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center p-0 sm:p-4">
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
-          className="absolute inset-0 bg-black/75 backdrop-blur-sm"
+          className="absolute inset-0 bg-black/75"
         />
         <motion.div
           initial={{ y: '100%', opacity: 0.6 }}

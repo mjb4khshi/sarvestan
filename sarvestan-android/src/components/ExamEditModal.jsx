@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   X,
   Timer,
@@ -185,17 +187,20 @@ export default function ExamEditModal({
     onClose();
   };
 
-  return (
+  useBodyScrollLock(isOpen);
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <>
       <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center p-0 sm:p-4">
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="absolute inset-0 bg-black/75 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/75"
           />
 
           <motion.div
@@ -203,7 +208,7 @@ export default function ExamEditModal({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: '100%', opacity: 0 }}
             transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-            className="relative z-10 w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/40 p-5 shadow-2xl max-h-[92vh] flex flex-col overflow-hidden"
+            className="relative z-10 w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/40 p-5 pb-[env(safe-area-inset-bottom,16px)] shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             {/* هدر مودال */}
@@ -632,6 +637,7 @@ export default function ExamEditModal({
         setTimePickerState((prev) => ({ ...prev, isOpen: false }));
       }}
     />
-  </>
+  </>,
+  document.body,
   );
 }

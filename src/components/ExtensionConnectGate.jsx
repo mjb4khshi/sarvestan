@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   ExternalLink,
   RefreshCw,
@@ -75,8 +77,11 @@ export default function ExtensionConnectGate() {
   }, []);
 
   // اگر داده در حین نبودِ گیت برسد، useSarvestanData رندر جدید می‌دهد و گیت محو می‌شود
-  return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-base/80 backdrop-blur-sm">
+  useBodyScrollLock(true);
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-base/95">
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 16 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -185,6 +190,7 @@ export default function ExtensionConnectGate() {
           </p>
         </div>
       </motion.div>
-    </div>
+    </div>,
+    document.body,
   );
 }

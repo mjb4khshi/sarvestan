@@ -1,6 +1,7 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { memo, useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, AnimatePresence, LayoutGroup } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   Play,
   Pause,
@@ -209,7 +210,7 @@ const PRIORITY_CONFIG = {
   },
 };
 
-export default function StudyScreen({ onNavigate }) {
+function StudyScreen({ onNavigate }) {
   const todayIso = toLocalDateString(new Date());
   const { activeThemeMeta } = useTheme();
   const [storeVer, setStoreVer] = useState(0);
@@ -662,6 +663,17 @@ export default function StudyScreen({ onNavigate }) {
   const [shareMsg, setShareMsg] = useState('');
   const [copiedPreview, setCopiedPreview] = useState(false);
   const [shareToast, setShareToast] = useState('');
+
+  useBodyScrollLock(
+    Boolean(
+      zenModeOpen ||
+        taskModalOpen ||
+        manualLogModalOpen ||
+        sharePreview ||
+        sessionToDelete ||
+        taskToDelete
+    )
+  );
 
   // بارگذاری مجدد داده‌ها با تغییر رویداد
   useEffect(() => {
@@ -1549,18 +1561,10 @@ export default function StudyScreen({ onNavigate }) {
               }}
               className={`relative flex-1 py-2 px-1 rounded-xl text-[12px] flex items-center justify-center gap-1.5 transition-colors outline-none select-none active:scale-[0.98] cursor-pointer z-10 ${
                 isActive
-                  ? 'text-primary-content font-bold'
+                  ? 'bg-primary text-primary-content font-bold shadow-xs'
                   : 'text-neutral hover:text-base-content font-medium'
               }`}
             >
-              {isActive && (
-                <motion.div
-                  layoutId="studyMainTabIndicator"
-                  className="absolute inset-0 bg-primary rounded-xl shadow-xs -z-10"
-                  layout="position"
-                    transition={{ type: 'tween', duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                />
-              )}
               <tab.Icon className="w-3.5 h-3.5 shrink-0 relative z-10" />
               <span className="truncate relative z-10">{tab.label}</span>
             </button>
@@ -1652,18 +1656,10 @@ export default function StudyScreen({ onNavigate }) {
                     onClick={() => switchPomoMode(m.id)}
                     className={`relative flex-1 py-2 px-3 rounded-xl text-[12.5px] transition-colors select-none cursor-pointer text-center outline-none z-10 ${
                       isSelected
-                        ? 'text-primary-content font-bold'
+                        ? 'bg-primary text-primary-content font-bold shadow-xs'
                         : 'text-neutral hover:text-base-content font-medium'
                     }`}
                   >
-                    {isSelected && (
-                      <motion.div
-                        layoutId="pomoModeIndicator"
-                        className="absolute inset-0 bg-primary rounded-xl shadow-xs -z-10"
-                        layout="position"
-                    transition={{ type: 'tween', duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                      />
-                    )}
                     <span className="relative z-10">{m.label}</span>
                   </button>
                 );
@@ -2083,18 +2079,10 @@ export default function StudyScreen({ onNavigate }) {
                 }}
                 className={`relative shrink-0 whitespace-nowrap py-2 px-3 rounded-xl text-[11px] font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer outline-none select-none z-10 ${
                   taskViewMode === 'daily'
-                    ? 'text-primary-content font-black'
+                    ? 'bg-primary text-primary-content font-black shadow-xs'
                     : 'text-neutral hover:text-base-content'
                 }`}
               >
-                {taskViewMode === 'daily' && (
-                  <motion.div
-                    layoutId="taskViewModeIndicator"
-                    className="absolute inset-0 bg-primary rounded-xl shadow-xs -z-10"
-                    layout="position"
-                    transition={{ type: 'tween', duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                  />
-                )}
                 <CalendarDays className="w-3.5 h-3.5 relative z-10 shrink-0" />
                 <span className="relative z-10">روزانه</span>
                 {todayPending.length > 0 && (
@@ -2114,18 +2102,10 @@ export default function StudyScreen({ onNavigate }) {
                 }}
                 className={`relative shrink-0 whitespace-nowrap py-2 px-3 rounded-xl text-[11px] font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer outline-none select-none z-10 ${
                   taskViewMode === 'weekly'
-                    ? 'text-primary-content font-black'
+                    ? 'bg-primary text-primary-content font-black shadow-xs'
                     : 'text-neutral hover:text-base-content'
                 }`}
               >
-                {taskViewMode === 'weekly' && (
-                  <motion.div
-                    layoutId="taskViewModeIndicator"
-                    className="absolute inset-0 bg-primary rounded-xl shadow-xs -z-10"
-                    layout="position"
-                    transition={{ type: 'tween', duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                  />
-                )}
                 <CalendarRange className="w-3.5 h-3.5 relative z-10 shrink-0" />
                 <span className="relative z-10">هفتگی</span>
               </button>
@@ -2138,18 +2118,10 @@ export default function StudyScreen({ onNavigate }) {
                 }}
                 className={`relative shrink-0 whitespace-nowrap py-2 px-3 rounded-xl text-[11px] font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer outline-none select-none z-10 ${
                   taskViewMode === 'inbox'
-                    ? 'text-primary-content font-black'
+                    ? 'bg-primary text-primary-content font-black shadow-xs'
                     : 'text-neutral hover:text-base-content'
                 }`}
               >
-                {taskViewMode === 'inbox' && (
-                  <motion.div
-                    layoutId="taskViewModeIndicator"
-                    className="absolute inset-0 bg-primary rounded-xl shadow-xs -z-10"
-                    layout="position"
-                    transition={{ type: 'tween', duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                  />
-                )}
                 <Inbox className="w-3.5 h-3.5 relative z-10 shrink-0" />
                 <span className="relative z-10">بی‌تاریخ</span>
                 {inboxTasks.filter((t) => t.status !== 'done').length > 0 && (
@@ -2169,18 +2141,10 @@ export default function StudyScreen({ onNavigate }) {
                 }}
                 className={`relative shrink-0 whitespace-nowrap py-2 px-3 rounded-xl text-[11px] font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer outline-none select-none z-10 ${
                   taskViewMode === 'kanban'
-                    ? 'text-primary-content font-black'
+                    ? 'bg-primary text-primary-content font-black shadow-xs'
                     : 'text-neutral hover:text-base-content'
                 }`}
               >
-                {taskViewMode === 'kanban' && (
-                  <motion.div
-                    layoutId="taskViewModeIndicator"
-                    className="absolute inset-0 bg-primary rounded-xl shadow-xs -z-10"
-                    layout="position"
-                    transition={{ type: 'tween', duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                  />
-                )}
                 <Columns3 className="w-3.5 h-3.5 relative z-10 shrink-0" />
                 <span className="relative z-10">کانبان</span>
               </button>
@@ -3239,18 +3203,10 @@ export default function StudyScreen({ onNavigate }) {
                   onClick={() => setCalendarSubView(v.id)}
                   className={`relative flex-1 py-1.5 px-2 rounded-xl text-[11.5px] flex items-center justify-center gap-1 transition-colors outline-none select-none cursor-pointer z-10 ${
                     isSelected
-                      ? 'text-primary-content font-bold'
+                      ? 'bg-primary text-primary-content font-bold shadow-xs'
                       : 'text-neutral hover:text-base-content font-medium'
                   }`}
                 >
-                  {isSelected && (
-                    <motion.div
-                      layoutId="calendarSubViewIndicator"
-                      className="absolute inset-0 bg-primary rounded-xl shadow-xs -z-10"
-                      layout="position"
-                    transition={{ type: 'tween', duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                    />
-                  )}
                   <v.Icon className="w-3.5 h-3.5 shrink-0 relative z-10" />
                   <span className="truncate relative z-10">{v.label}</span>
                 </button>
@@ -4402,7 +4358,7 @@ export default function StudyScreen({ onNavigate }) {
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 15 }}
-            className="fixed bottom-20 left-4 right-4 z-[9999] mx-auto max-w-sm p-3 rounded-2xl bg-base/95 backdrop-blur-md border border-primary/35 shadow-xl text-xs font-bold text-base-content flex items-center justify-between gap-2"
+            className="fixed bottom-20 left-4 right-4 z-[70] mx-auto max-w-sm p-3 rounded-2xl bg-base/95 border border-primary/35 shadow-xl text-xs font-bold text-base-content flex items-center justify-between gap-2"
           >
             <div className="flex items-center gap-2 min-w-0 flex-1">
               <Check className="w-4 h-4 text-success shrink-0" />
@@ -4434,7 +4390,7 @@ export default function StudyScreen({ onNavigate }) {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[9999] bg-base flex flex-col items-center justify-between p-6 select-none"
+                className="fixed inset-0 z-[1100] bg-base flex flex-col items-center justify-between p-6 select-none"
               >
                 <div className="w-full flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -4508,12 +4464,12 @@ export default function StudyScreen({ onNavigate }) {
         createPortal(
           <AnimatePresence>
             {taskModalOpen && (
-              <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs">
+              <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-black/70">
                 <motion.div
                   initial={{ scale: 0.95, opacity: 0, y: 10 }}
                   animate={{ scale: 1, opacity: 1, y: 0 }}
                   exit={{ scale: 0.95, opacity: 0, y: 10 }}
-                  className="w-full max-w-md max-h-[90vh] overflow-y-auto sarv-card p-4 sm:p-5 border border-base-500/50 shadow-2xl space-y-3.5"
+                  className="w-full max-w-md max-h-[92dvh] overflow-y-auto sarv-card p-4 sm:p-5 border border-base-500/50 shadow-2xl space-y-3.5"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="flex items-center justify-between pb-2 border-b border-base-500/30">
@@ -4987,12 +4943,12 @@ export default function StudyScreen({ onNavigate }) {
         createPortal(
           <AnimatePresence>
             {manualLogModalOpen && (
-              <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs">
+              <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-black/70">
                 <motion.div
                   initial={{ scale: 0.95, opacity: 0, y: 10 }}
                   animate={{ scale: 1, opacity: 1, y: 0 }}
                   exit={{ scale: 0.95, opacity: 0, y: 10 }}
-                  className="w-full max-w-md max-h-[90vh] overflow-y-auto sarv-card p-4 sm:p-5 border border-base-500/50 shadow-2xl space-y-3.5"
+                  className="w-full max-w-md max-h-[92dvh] overflow-y-auto sarv-card p-4 sm:p-5 border border-base-500/50 shadow-2xl space-y-3.5"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="flex items-center justify-between pb-2 border-b border-base-500/30">
@@ -5137,7 +5093,7 @@ export default function StudyScreen({ onNavigate }) {
         createPortal(
           <AnimatePresence>
             {sharePreview && (
-              <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-0 sm:p-4">
+              <div className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center p-0 sm:p-4">
                 <motion.div
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
@@ -5146,7 +5102,7 @@ export default function StudyScreen({ onNavigate }) {
                     setSharePreview(null);
                     setShareMsg('');
                   }}
-                  className="absolute inset-0 bg-black/65 backdrop-blur-sm"
+                  className="absolute inset-0 bg-black/70"
                 />
 
                 <motion.div
@@ -5154,7 +5110,7 @@ export default function StudyScreen({ onNavigate }) {
                   animate={{ y: 0, opacity: 1 }}
                   exit={{ y: '100%', opacity: 0.5 }}
                   transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-                  className="relative z-10 w-full max-w-[430px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 shadow-2xl max-h-[90vh] flex flex-col"
+                  className="relative z-10 w-full max-w-[430px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 pb-[env(safe-area-inset-bottom,16px)] sm:pb-4 shadow-2xl max-h-[92dvh] flex flex-col"
                   onClick={(e) => e.stopPropagation()}
                 >
                   {/* هدر مودال */}
@@ -5385,7 +5341,7 @@ export default function StudyScreen({ onNavigate }) {
           <AnimatePresence>
             {sessionToDelete && (
               <div
-                className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs"
+                className="fixed inset-0 z-[1140] flex items-center justify-center p-4 bg-black/70"
                 onClick={() => setSessionToDelete(null)}
               >
                 <motion.div
@@ -5441,7 +5397,7 @@ export default function StudyScreen({ onNavigate }) {
           <AnimatePresence>
             {taskToDelete && (
               <div
-                className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs"
+                className="fixed inset-0 z-[1140] flex items-center justify-center p-4 bg-black/70"
                 onClick={() => setTaskToDelete(null)}
               >
                 <motion.div
@@ -5519,3 +5475,5 @@ export default function StudyScreen({ onNavigate }) {
     </div>
   );
 }
+
+export default memo(StudyScreen);

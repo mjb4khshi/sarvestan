@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   BookOpenCheck,
   CheckCircle2,
@@ -28,6 +29,7 @@ import {
   FileJson,
   ListChecks,
   Trash2,
+  MoreVertical,
 } from 'lucide-react';
 import { toFaDigits, toPersianCourseName } from '../utils/faDigits';
 import { useTheme } from '../context/ThemeContext';
@@ -70,7 +72,7 @@ const STATUS_BADGE_MAP = {
   [ELIGIBILITY_STATUS.ENROLLED]: { label: 'در حال اخذ', cls: 'bg-accent-soft text-accent' },
   [ELIGIBILITY_STATUS.AVAILABLE]: { label: 'قابل اخذ قطعی', cls: 'bg-primary-soft text-primary' },
   [ELIGIBILITY_STATUS.AVAILABLE_WITH_COREQ]: { label: 'قابل اخذ با هم‌نیاز', cls: 'bg-base-500/30 text-base-content' },
-  [ELIGIBILITY_STATUS.AVAILABLE_VIA_FAILED_PREREQ]: { label: 'مجاز با شرط ردی', cls: 'bg-base-500/30 text-warning' },
+  [ELIGIBILITY_STATUS.AVAILABLE_VIA_FAILED_PREREQ]: { label: 'مجاز با شرط ردی', cls: 'bg-base-500/30 text-warn' },
   [ELIGIBILITY_STATUS.CONFLICTED]: { label: 'تداخل متضاد', cls: 'bg-base-500/30 text-danger' },
   [ELIGIBILITY_STATUS.LOCKED]: { label: 'قفل‌شده', cls: 'bg-base-500/25 text-neutral' },
 };
@@ -99,7 +101,7 @@ function DataSourcePill({ fallbackMode, isAnonymousTemplate, fetchedFaculties })
   }
   if (fallbackMode === FALLBACK_MODES.REPORT_284_ONLY) {
     return (
-      <span className="text-[9.5px] font-black px-2 py-0.5 rounded-lg bg-base-500/25 text-warning border border-warning/35 shrink-0">
+      <span className="text-[9.5px] font-black px-2 py-0.5 rounded-lg bg-base-500/25 text-warn border border-warn/35 shrink-0">
         فقط سرفصل ۲۸۴
       </span>
     );
@@ -155,6 +157,50 @@ export default function CurriculumChartModal({
   const [posterGenerating, setPosterGenerating] = useState(false);
   const [posterMsg, setPosterMsg] = useState('');
   const [copiedPoster, setCopiedPoster] = useState(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const toolsMenuRef = useRef(null);
+
+  useBodyScrollLock(Boolean(isOpen));
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      if (posterPreview) setPosterPreview(null);
+      else if (equivTargetCourse) setEquivTargetCourse(null);
+      else if (customCourseOpen) setCustomCourseOpen(false);
+      else if (selectedCourseCode) setSelectedCourseCode(null);
+      else if (toolsMenuOpen) setToolsMenuOpen(false);
+      else onClose?.();
+    };
+    const handleCloseTopModal = (e) => {
+      e?.preventDefault?.();
+      if (posterPreview) setPosterPreview(null);
+      else if (equivTargetCourse) setEquivTargetCourse(null);
+      else if (customCourseOpen) setCustomCourseOpen(false);
+      else if (selectedCourseCode) setSelectedCourseCode(null);
+      else if (toolsMenuOpen) setToolsMenuOpen(false);
+      else onClose?.();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('sarvCloseTopModal', handleCloseTopModal);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('sarvCloseTopModal', handleCloseTopModal);
+    };
+  }, [isOpen, posterPreview, equivTargetCourse, customCourseOpen, selectedCourseCode, toolsMenuOpen, onClose]);
+
+  useEffect(() => {
+    if (!toolsMenuOpen) return undefined;
+    const handleClickOutside = (e) => {
+      if (toolsMenuRef.current && !toolsMenuRef.current.contains(e.target)) {
+        setToolsMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [toolsMenuOpen]);
 
   const showNotice = (text, tone = 'info') => {
     setInlineNotice({ text, tone });
@@ -246,6 +292,8 @@ export default function CurriculumChartModal({
   const fetchedFaculties = meta?.coverageStatus?.fetchedFaculties || [];
   const missingFaculties = meta?.coverageStatus?.missingFaculties || [];
   const assumedPassedUnits = meta?.assumedPassedUnits || 0;
+  const assumedInProgramUnits = meta?.assumedInProgramUnits ?? assumedPassedUnits;
+  const assumedOutsideUnits = meta?.assumedOutsideUnits ?? 0;
 
   const selectedCourse = useMemo(() => {
     if (!selectedCourseCode) return null;
@@ -544,13 +592,13 @@ export default function CurriculumChartModal({
   const emptyElectiveCategory = categories.find((c) => c.isElectivePoolOnly);
 
   const modalContent = (
-    <div className="fixed inset-0 z-[999] flex items-end sm:items-center justify-center p-0 sm:p-4" dir="rtl">
+    <div className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center p-0 sm:p-4" dir="rtl">
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="absolute inset-0 bg-black/75 backdrop-blur-md"
+        className="absolute inset-0 bg-black/75"
       />
 
       <motion.div
@@ -558,7 +606,7 @@ export default function CurriculumChartModal({
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: '100%', opacity: 0.5 }}
         transition={{ type: 'spring', damping: 28, stiffness: 300 }}
-        className="relative z-10 w-full max-w-[680px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/40 p-4 sm:p-5 shadow-2xl h-[93vh] flex flex-col overflow-hidden"
+        className="relative z-10 w-full max-w-[680px] lg:max-w-[920px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/40 p-4 pb-[env(safe-area-inset-bottom,16px)] sm:p-5 shadow-2xl h-[92dvh] max-h-[92dvh] flex flex-col overflow-hidden"
       >
         <input
           ref={templateInputRef}
@@ -568,16 +616,16 @@ export default function CurriculumChartModal({
           className="hidden"
         />
 
-        {/* ۱. هدر مودال با شفافیت منبع و ابزارها */}
-        <div className="flex items-start justify-between gap-2 pb-3 border-b border-base-500/30 shrink-0">
+        {/* ۱. هدر تک‌ردیفه و منوی ابزارها */}
+        <div className="flex items-center justify-between gap-2 pb-3 border-b border-base-500/30 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-10 h-10 rounded-2xl bg-accent-soft text-accent grid place-items-center shrink-0 border border-accent/20">
-              <BookOpenCheck className="w-5 h-5" />
+            <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-accent-soft text-accent grid place-items-center shrink-0 border border-accent/20">
+              <BookOpenCheck className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <h3 className="text-[15px] font-black text-base-content truncate">
-                  چارت و برنامه‌ریزی انتخاب واحد
+                <h3 className="text-[14px] sm:text-[15px] font-black text-base-content truncate">
+                  چارت و انتخاب واحد
                 </h3>
                 <DataSourcePill
                   fallbackMode={fallbackMode}
@@ -585,82 +633,106 @@ export default function CurriculumChartModal({
                   fetchedFaculties={fetchedFaculties}
                 />
               </div>
-              <p className="text-[11px] text-neutral truncate mt-0.5">
+              <p className="text-[10.5px] sm:text-[11px] text-neutral truncate mt-0.5">
                 {degreeTitle} · {toFaDigits(totalCredits)} واحد مصوب
                 {outsidePassedCredits > 0 && (
                   <span className="text-primary font-bold mr-1">
-                    (+{toFaDigits(outsidePassedCredits)} واحد خارج از برنامه)
+                    (+{toFaDigits(outsidePassedCredits)} خارج از برنامه)
                   </span>
                 )}
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-base-500/30 text-neutral hover:text-base-content grid place-items-center shrink-0 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* نوار ابزار عملیاتی + تاگل فوری What-If */}
-        <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 border-b border-base-500/20 shrink-0">
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setSimMode((m) => (m === 'current' ? 'whatIfNextTerm' : 'current'))}
-              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black flex items-center gap-1.5 cursor-pointer border transition-all ${
+              className={`px-2 sm:px-2.5 py-1.5 rounded-xl text-[10.5px] font-black flex items-center gap-1 cursor-pointer border transition-colors ${
                 simMode === 'whatIfNextTerm'
                   ? 'bg-primary text-primary-content border-primary shadow-xs'
                   : 'bg-base-500/20 text-base-content border-base-500/35 hover:bg-base-500/30'
               }`}
+              title="شبیه‌ساز ترم بعد (What-If)"
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{simMode === 'whatIfNextTerm' ? 'شبیه‌ساز ترم بعد: فعال' : 'شبیه‌ساز ترم بعد (What-If)'}</span>
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">
+                {simMode === 'whatIfNextTerm' ? 'شبیه‌ساز: فعال' : 'شبیه‌ساز ترم بعد'}
+              </span>
+              <span className="sm:hidden">{simMode === 'whatIfNextTerm' ? 'شبیه‌ساز ✓' : 'شبیه‌ساز'}</span>
             </button>
+
+            <div className="relative" ref={toolsMenuRef}>
+              <button
+                type="button"
+                onClick={() => setToolsMenuOpen((o) => !o)}
+                className="w-8 h-8 rounded-xl bg-base-500/25 hover:bg-base-500/40 text-base-content border border-base-500/30 grid place-items-center cursor-pointer"
+                title="ابزارهای چارت"
+                aria-label="ابزارهای چارت"
+              >
+                <MoreVertical className="w-4 h-4" />
+              </button>
+
+              {toolsMenuOpen && (
+                <div className="absolute left-0 top-10 z-30 w-48 rounded-2xl bg-base border border-base-500/45 shadow-2xl p-1.5 space-y-1 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      handleRefresh107();
+                    }}
+                    disabled={refreshing107}
+                    className="w-full px-2.5 py-2 rounded-xl hover:bg-base-500/25 text-base-content flex items-center gap-2 cursor-pointer disabled:opacity-60 text-right"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 text-primary ${refreshing107 ? 'animate-spin' : ''}`} />
+                    <span>به‌روزرسانی ۱۰۷</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      handleExportTemplate();
+                    }}
+                    disabled={!categories.length}
+                    className="w-full px-2.5 py-2 rounded-xl hover:bg-base-500/25 text-base-content flex items-center gap-2 cursor-pointer disabled:opacity-40 text-right"
+                  >
+                    <FileJson className="w-3.5 h-3.5 text-primary" />
+                    <span>خروجی قالب بی‌نام</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      templateInputRef.current?.click();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl hover:bg-base-500/25 text-base-content flex items-center gap-2 cursor-pointer text-right"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-accent" />
+                    <span>ایمپورت قالب</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      handleGeneratePoster();
+                    }}
+                    disabled={posterGenerating || isEmptyChart}
+                    className="w-full px-2.5 py-2 rounded-xl hover:bg-base-500/25 text-base-content flex items-center gap-2 cursor-pointer disabled:opacity-40 text-right"
+                  >
+                    <Share2 className="w-3.5 h-3.5 text-accent" />
+                    <span>ساخت پوستر</span>
+                  </button>
+                </div>
+              )}
+            </div>
 
             <button
               type="button"
-              onClick={handleRefresh107}
-              disabled={refreshing107}
-              className="px-2.5 py-1.5 rounded-xl bg-base-500/20 hover:bg-base-500/30 text-base-content border border-base-500/30 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
+              onClick={onClose}
+              className="w-8 h-8 rounded-full bg-base-500/30 text-neutral hover:text-base-content grid place-items-center shrink-0 cursor-pointer"
+              aria-label="بستن"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${refreshing107 ? 'animate-spin' : ''}`} />
-              <span>به‌روزرسانی ۱۰۷</span>
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              onClick={handleExportTemplate}
-              disabled={!categories.length}
-              title="ساخت فایل JSON بی‌نام از ساختار چارت و قوانین (بدون نام و نمره)"
-              className="px-2 py-1.5 rounded-xl bg-base-500/20 hover:bg-base-500/30 text-base-content border border-base-500/30 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40"
-            >
-              <FileJson className="w-3.5 h-3.5 text-primary" />
-              <span>خروجی قالب بی‌نام</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => templateInputRef.current?.click()}
-              className="px-2 py-1.5 rounded-xl bg-base-500/20 hover:bg-base-500/30 text-base-content border border-base-500/30 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
-            >
-              <Upload className="w-3.5 h-3.5 text-accent" />
-              <span>ایمپورت قالب</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleGeneratePoster}
-              disabled={posterGenerating || isEmptyChart}
-              className="px-2.5 py-1.5 rounded-xl bg-accent text-accent-content font-bold text-[10.5px] flex items-center gap-1 cursor-pointer hover:brightness-110 disabled:opacity-40"
-            >
-              <Share2 className="w-3.5 h-3.5" />
-              <span>پوستر</span>
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -675,7 +747,7 @@ export default function CurriculumChartModal({
                   : inlineNotice.tone === 'danger'
                   ? 'bg-base-500/25 border-danger/50 text-danger'
                   : inlineNotice.tone === 'warn'
-                  ? 'bg-base-500/25 border-warning/50 text-warning'
+                  ? 'bg-base-500/25 border-warn/50 text-warn'
                   : 'bg-primary-soft border-primary/35 text-primary'
               }`}
             >
@@ -759,8 +831,8 @@ export default function CurriculumChartModal({
           )}
 
           {!isEmptyChart && fallbackMode === FALLBACK_MODES.REPORT_284_ONLY && (
-            <div className="p-2.5 rounded-2xl bg-base-500/20 border border-warning/40 flex items-center gap-2 text-[11px] text-base-content">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-warning" />
+            <div className="p-2.5 rounded-2xl bg-base-500/20 border border-warn/40 flex items-center gap-2 text-[11px] text-base-content">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-warn" />
               <span>
                 قوانین پیش‌نیاز و هم‌نیاز (گزارش ۱۰۷) هنوز همگام‌سازی نشده یا در سامانه این دانشگاه در دسترس نیست؛ چارت بر اساس سرفصل‌های ۲۸۴ نمایش داده می‌شود.
               </span>
@@ -860,8 +932,8 @@ export default function CurriculumChartModal({
                     <span className="text-[9.5px] text-neutral block">پاس‌شده</span>
                     <p className="text-[13.5px] font-black text-success mt-0.5">
                       {toFaDigits(passedCredits)}
-                      {assumedPassedUnits > 0 && (
-                        <span className="text-[9px] text-primary mr-1">(+{toFaDigits(assumedPassedUnits)})</span>
+                      {assumedInProgramUnits > 0 && (
+                        <span className="text-[9px] text-primary mr-1">(+{toFaDigits(assumedInProgramUnits)})</span>
                       )}
                     </p>
                     {outsidePassedCredits > 0 && (
@@ -870,6 +942,7 @@ export default function CurriculumChartModal({
                         title={`کل کارنامه: ${toFaDigits(totalTranscriptPassedCredits)} واحد`}
                       >
                         +{toFaDigits(outsidePassedCredits)} و خارج برنامه
+                        {assumedOutsideUnits > 0 ? ` (+${toFaDigits(assumedOutsideUnits)})` : ''}
                       </span>
                     )}
                   </div>
@@ -894,14 +967,15 @@ export default function CurriculumChartModal({
                 </div>
               </div>
 
-              {/* ۳. ناوبری ۴ تب اصلی */}
-              <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-base-500/20 border border-base-500/30">
-                {[
-                  { id: 'categories', label: 'سرفصل‌های ۲۸۴', icon: Layers },
-                  { id: 'registration', label: `انتخاب واحد (${toFaDigits(readyForRegCount)})`, icon: ListChecks },
-                  { id: 'all', label: 'همه دروس', icon: BookOpenCheck },
-                  { id: 'graph', label: 'گراف DAG', icon: Network },
-                ].map((tab) => {
+              {/* ۳. ناوبری ۴ تب اصلی (Sticky) */}
+              <div className="sticky top-0 z-20 bg-base/95 pt-1 pb-2 -mx-0.5 px-0.5">
+                <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-base-500/20 border border-base-500/30">
+                  {[
+                    { id: 'categories', label: 'سرفصل‌ها', icon: Layers },
+                    { id: 'registration', label: `انتخاب واحد (${toFaDigits(readyForRegCount)})`, icon: ListChecks },
+                    { id: 'all', label: 'همه دروس', icon: BookOpenCheck },
+                    { id: 'graph', label: 'گراف DAG', icon: Network },
+                  ].map((tab) => {
                   const Icon = tab.icon;
                   const isAct = activeTab === tab.id;
                   return (
@@ -920,6 +994,7 @@ export default function CurriculumChartModal({
                     </button>
                   );
                 })}
+                </div>
               </div>
 
               {/* محتوای تب‌ها */}
@@ -1156,7 +1231,7 @@ export default function CurriculumChartModal({
                     {
                       title: 'قابل اخذ با هم‌نیازی درس ردی گذشته',
                       list: eligibilityBuckets.availableViaFailedPrereq,
-                      badgeCls: 'bg-base-500/30 text-warning',
+                      badgeCls: 'bg-base-500/30 text-warn',
                       subText: (c) =>
                         `هم‌نیاز با درس افتاده: ${(c.requiredFailedPrereqCoreqs || [])
                           .map((rc) => coursesByCode[rc]?.name || rc)
@@ -1431,24 +1506,25 @@ export default function CurriculumChartModal({
             </>
           )}
         </div>
+      </motion.div>
 
-        {/* ۴. کشوی بازرس درس (Course Inspector Drawer) */}
+        {/* ۴. کشوی بازرس درس (Course Inspector Drawer) — هم‌تراز در Portal */}
         <AnimatePresence>
           {selectedCourse && (
-            <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div className="fixed inset-0 z-[1120] flex items-end sm:items-center justify-center p-0 sm:p-4">
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 onClick={() => setSelectedCourseCode(null)}
-                className="absolute inset-0 bg-black/75 backdrop-blur-sm"
+                className="absolute inset-0 bg-black/75"
               />
               <motion.div
                 initial={{ y: '100%', opacity: 0.4 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: '100%', opacity: 0.4 }}
                 transition={{ type: 'spring', damping: 28, stiffness: 310 }}
-                className="relative z-10 w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 shadow-2xl max-h-[86vh] flex flex-col space-y-3"
+                className="relative z-10 w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 pb-[env(safe-area-inset-bottom,16px)] sm:pb-4 shadow-2xl max-h-[92dvh] flex flex-col space-y-3"
               >
                 <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-base-500/30 shrink-0">
                   <div className="min-w-0">
@@ -1688,20 +1764,20 @@ export default function CurriculumChartModal({
         {/* ۵. شیت افزودن درس دستی به چارت */}
         <AnimatePresence>
           {customCourseOpen && (
-            <div className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div className="fixed inset-0 z-[1120] flex items-end sm:items-center justify-center p-0 sm:p-4">
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 onClick={() => setCustomCourseOpen(false)}
-                className="absolute inset-0 bg-black/75 backdrop-blur-sm"
+                className="absolute inset-0 bg-black/75"
               />
               <motion.form
                 initial={{ y: '100%', opacity: 0.4 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: '100%', opacity: 0.4 }}
                 onSubmit={handleSubmitCustomCourse}
-                className="relative z-10 w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 shadow-2xl space-y-3"
+                className="relative z-10 w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 pb-[env(safe-area-inset-bottom,16px)] sm:pb-4 max-h-[92dvh] overflow-y-auto shadow-2xl space-y-3"
               >
                 <div className="flex items-center justify-between pb-2 border-b border-base-500/30">
                   <h4 className="text-[13.5px] font-black text-base-content">افزودن درس دستی به چارت</h4>
@@ -1788,19 +1864,19 @@ export default function CurriculumChartModal({
         {/* ۶. شیت انتخاب درس کارنامه برای معادل دستی */}
         <AnimatePresence>
           {equivTargetCourse && (
-            <div className="fixed inset-0 z-[96] flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div className="fixed inset-0 z-[1120] flex items-end sm:items-center justify-center p-0 sm:p-4">
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 onClick={() => setEquivTargetCourse(null)}
-                className="absolute inset-0 bg-black/80 backdrop-blur-sm"
+                className="absolute inset-0 bg-black/80"
               />
               <motion.div
                 initial={{ y: '100%', opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: '100%', opacity: 0 }}
-                className="relative z-10 w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 shadow-2xl max-h-[82vh] flex flex-col space-y-3"
+                className="relative z-10 w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 pb-[env(safe-area-inset-bottom,16px)] sm:pb-4 shadow-2xl max-h-[92dvh] flex flex-col space-y-3"
               >
                 <div className="flex items-center justify-between pb-2 border-b border-base-500/30">
                   <div>
@@ -1867,19 +1943,19 @@ export default function CurriculumChartModal({
         {/* ۷. پیش‌نمایش پوستر چارت */}
         <AnimatePresence>
           {posterPreview && (
-            <div className="fixed inset-0 z-[97] flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div className="fixed inset-0 z-[1120] flex items-end sm:items-center justify-center p-0 sm:p-4">
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 onClick={() => setPosterPreview(null)}
-                className="absolute inset-0 bg-black/80 backdrop-blur-md"
+                className="absolute inset-0 bg-black/80"
               />
               <motion.div
                 initial={{ y: '25%', opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: '25%', opacity: 0 }}
-                className="relative z-10 w-full max-w-[780px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 shadow-2xl max-h-[90vh] flex flex-col"
+                className="relative z-10 w-full max-w-[780px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 pb-[env(safe-area-inset-bottom,16px)] sm:pb-4 shadow-2xl max-h-[92dvh] flex flex-col"
               >
                 <div className="flex items-center justify-between pb-2.5 border-b border-base-500/30">
                   <h4 className="text-[13.5px] font-black text-base-content">پوستر گرافیکی چارت (۱۹۲۰×۱۰۸۰)</h4>
@@ -1933,7 +2009,6 @@ export default function CurriculumChartModal({
             </div>
           )}
         </AnimatePresence>
-      </motion.div>
     </div>
   );
 

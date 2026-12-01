@@ -1,5 +1,7 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { X, ExternalLink, ShieldCheck, FileCheck2, FileText, ArrowUpRight } from 'lucide-react';
 import SarvButton from './sarv/SarvButton';
 import SarvBadge from './sarv/SarvBadge';
@@ -9,7 +11,8 @@ import { toFaDigits } from '../utils/faDigits';
 import { getUniversityOrigin, getUniversityShortName } from '../services/behestan/session';
 
 export default function BehestanReferralModal({ type, onClose }) {
-  if (!type) return null;
+  useBodyScrollLock(Boolean(type));
+  if (!type || typeof document === 'undefined') return null;
 
   const isRequests = type === 'requests';
 
@@ -33,9 +36,9 @@ export default function BehestanReferralModal({ type, onClose }) {
     onClose();
   };
 
-  return (
+  return createPortal(
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+      <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-black/70">
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -109,6 +112,7 @@ export default function BehestanReferralModal({ type, onClose }) {
           </div>
         </motion.div>
       </div>
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

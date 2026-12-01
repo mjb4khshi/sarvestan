@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   LogIn,
   Loader2,
@@ -1021,14 +1023,16 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
     </div>
   );
 
-  const kahadModal = kahadAccounts && (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md">
+  useBodyScrollLock(Boolean(asModal || kahadAccounts));
+
+  const kahadModal = kahadAccounts && typeof document !== 'undefined' && createPortal(
+    <div className="fixed inset-0 z-[1120] flex items-center justify-center p-4 bg-black/75">
       <motion.div
         initial={{ scale: 0.95, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         exit={{ scale: 0.95, opacity: 0 }}
         style={{ backgroundColor: 'var(--theme-color-base, #161618)' }}
-        className="w-full max-w-[380px] rounded-3xl border border-base-500 p-6 shadow-2xl flex flex-col gap-4 text-right relative z-10"
+        className="w-full max-w-[380px] max-h-[92dvh] overflow-y-auto rounded-3xl border border-base-500 p-6 shadow-2xl flex flex-col gap-4 text-right relative z-10"
         dir="rtl"
       >
         <div className="flex items-center gap-3">
@@ -1174,30 +1178,33 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
           انصراف
         </button>
       </motion.div>
-    </div>
+    </div>,
+    document.body
   );
 
   if (asModal) {
-    return (
-      <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center">
+    if (typeof document === 'undefined') return null;
+    return createPortal(
+      <div className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center">
         {kahadModal}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={handleDismiss}
-          className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+          className="absolute inset-0 bg-black/70"
         />
         <motion.div
           initial={{ y: '40%', opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: '30%', opacity: 0 }}
           transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-          className="relative z-10 w-full max-w-[430px] px-4 pb-4 sm:pb-0 max-h-[92vh] overflow-y-auto"
+          className="relative z-10 w-full max-w-[430px] px-4 pb-[env(safe-area-inset-bottom,16px)] sm:pb-0 max-h-[92dvh] overflow-y-auto"
         >
           {card}
         </motion.div>
-      </div>
+      </div>,
+      document.body
     );
   }
 

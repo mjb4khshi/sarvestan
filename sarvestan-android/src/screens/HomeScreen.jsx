@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { memo, useState, useEffect } from 'react';
 import {
   Clock,
   MapPin,
@@ -92,7 +92,7 @@ const TASK_PRIORITIES = {
 // نحوه نمایش کارت مشخصات: 'row' (عکس مربعی لبه گرد در راست) | 'centered' (مرکزچین دایره‌ای قبلی برای بازگشت آسان)
 const PROFILE_CARD_LAYOUT = 'row';
 
-export default function HomeScreen({ onNavigate }) {
+function HomeScreen({ onNavigate }) {
   const isLivePlatform = isNativeAlarms() || (typeof window !== 'undefined' && Boolean(window.chrome?.runtime?.id));
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
   const [widgetsConfig, setWidgetsConfig] = useState(getDashboardWidgetsConfig);
@@ -1105,3 +1105,5 @@ export default function HomeScreen({ onNavigate }) {
     </div>
   );
 }
+
+export default memo(HomeScreen);

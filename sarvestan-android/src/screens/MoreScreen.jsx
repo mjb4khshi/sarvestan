@@ -1,8 +1,10 @@
 import { getAppPlatformBadge } from '../utils/platformBadge';
 import { getAnimationLevel, setAnimationLevel, ANIMATION_LEVELS } from '../services/animationSettings';
+import AnimationLevelSelector from '../components/AnimationLevelSelector';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { isNativeAlarms, checkBatteryOptimization, requestIgnoreBatteryOptimization, rearmIfEnabled } from '../services/classAlarms';
 import { getUserBirthday, setUserBirthday, JALALI_MONTH_NAMES } from '../data/iranCalendarEvents';
-import { useState, useEffect, useRef } from 'react';
+import { memo, useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -256,7 +258,7 @@ function DataTransferCard({ onOpenExport, onOpenScanner }) {
   );
 }
 
-export default function MoreScreen({
+function MoreScreen({
   onNavigate,
   initialChartOpen = false,
   initialFinanceOpen = false,
@@ -569,6 +571,17 @@ export default function MoreScreen({
   const [sharePreview, setSharePreview] = useState(null); // { url, kind, canvas, filename, title }
   const [shareMsg, setShareMsg] = useState('');
   const [copiedPreview, setCopiedPreview] = useState(false);
+
+  useBodyScrollLock(
+    Boolean(
+      referralModalOpen ||
+        aboutModalOpen ||
+        sharePreview ||
+        iconModalOpen ||
+        clearDataModalOpen ||
+        resetModalOpen
+    )
+  );
 
   // بستن بالاترین مودال هنگام فشردن دکمه بازگشت اندروید
   useEffect(() => {
@@ -1186,40 +1199,9 @@ export default function MoreScreen({
               </div>
             </div>
 
-            {/* اسلایدر ۳ حالته */}
-            <div className="pt-1 px-1 space-y-2">
-              <input
-                type="range"
-                min="0"
-                max="2"
-                step="1"
-                value={animLevel}
-                onChange={(e) => handleAnimChange(Number(e.target.value))}
-                className="w-full accent-primary cursor-pointer h-2 bg-base-500/25 rounded-lg appearance-none"
-              />
-              <div className="flex justify-between items-center text-[11px] font-bold">
-                <button
-                  type="button"
-                  onClick={() => handleAnimChange(0)}
-                  className={`transition-colors cursor-pointer ${animLevel === 0 ? 'text-success font-black' : 'text-neutral hover:text-base-content'}`}
-                >
-                  صرفه‌جویی باتری
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAnimChange(1)}
-                  className={`transition-colors cursor-pointer ${animLevel === 1 ? 'text-primary font-black' : 'text-neutral hover:text-base-content'}`}
-                >
-                  متوازن
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAnimChange(2)}
-                  className={`transition-colors cursor-pointer ${animLevel === 2 ? 'text-secondary font-black' : 'text-neutral hover:text-base-content'}`}
-                >
-                  انیمیشن کامل
-                </button>
-              </div>
+            {/* سلکتور ۳ حالته شیشه مایع */}
+            <div className="pt-1">
+              <AnimationLevelSelector value={animLevel} onChange={handleAnimChange} />
             </div>
           </div>
 
@@ -1842,25 +1824,28 @@ export default function MoreScreen({
         )}
       </AnimatePresence>
 
-      {/* مودال: معرفی به دیگران */}
-      <AnimatePresence>
-        {referralModalOpen && (
-          <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setReferralModalOpen(false)}
-              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-            />
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <>
+            {/* مودال: معرفی به دیگران */}
+            <AnimatePresence>
+              {referralModalOpen && (
+                <div className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center">
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    onClick={() => setReferralModalOpen(false)}
+                    className="absolute inset-0 bg-black/70"
+                  />
 
-            <motion.div
-              initial={{ y: '100%', opacity: 0.5 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: '100%', opacity: 0.5 }}
-              transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-              className="relative z-10 w-full max-w-[430px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-5 shadow-2xl flex flex-col"
-            >
+                  <motion.div
+                    initial={{ y: '100%', opacity: 0.5 }}
+                    animate={{ y: 0, opacity: 1 }}
+                    exit={{ y: '100%', opacity: 0.5 }}
+                    transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+                    className="relative z-10 w-full max-w-[430px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-5 pb-[env(safe-area-inset-bottom,16px)] sm:pb-5 max-h-[92dvh] overflow-y-auto shadow-2xl flex flex-col"
+                  >
               <div className="flex items-center justify-between pb-3 border-b border-base-500/30">
                 <div className="flex items-center gap-2">
                   <div className="w-8 h-8 rounded-xl bg-accent text-accent-content grid place-items-center shadow-sm">
@@ -1960,13 +1945,13 @@ export default function MoreScreen({
       {/* مودال: درباره سروستان */}
       <AnimatePresence>
         {aboutModalOpen && (
-          <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center">
+          <div className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setAboutModalOpen(false)}
-              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+              className="absolute inset-0 bg-black/70"
             />
 
             <motion.div
@@ -1974,7 +1959,7 @@ export default function MoreScreen({
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: '100%', opacity: 0.5 }}
               transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-              className="relative z-10 w-full max-w-[430px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-5 shadow-2xl flex flex-col"
+              className="relative z-10 w-full max-w-[430px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-5 pb-[env(safe-area-inset-bottom,16px)] sm:pb-5 max-h-[92dvh] overflow-y-auto shadow-2xl flex flex-col"
             >
               <div className="flex items-center justify-between pb-3 border-b border-base-500/30">
                 <div className="flex items-center gap-2">
@@ -2149,7 +2134,7 @@ export default function MoreScreen({
       {/* پیش‌نمایش تصویر اشتراک با هویت بصری سروستان و دکمه‌های سه‌گانه */}
       <AnimatePresence>
         {sharePreview && (
-          <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center p-0 sm:p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -2158,14 +2143,14 @@ export default function MoreScreen({
                 setSharePreview(null);
                 setShareMsg('');
               }}
-              className="absolute inset-0 bg-black/75 backdrop-blur-md"
+              className="absolute inset-0 bg-black/75"
             />
             <motion.div
               initial={{ y: '40%', opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: '30%', opacity: 0 }}
               transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-              className="relative z-10 w-full max-w-[440px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 shadow-2xl max-h-[92vh] flex flex-col"
+              className="relative z-10 w-full max-w-[440px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 pb-[env(safe-area-inset-bottom,16px)] sm:pb-4 shadow-2xl max-h-[92dvh] flex flex-col"
             >
               <div className="flex items-center justify-between pb-3 border-b border-base-500/30 shrink-0">
                 <div className="flex items-center gap-2">
@@ -2300,13 +2285,13 @@ export default function MoreScreen({
       {/* مودال تمام‌صفحه: انتخاب آیکون اپلیکیشن */}
       <AnimatePresence>
         {iconModalOpen && (
-          <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center">
+          <div className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setIconModalOpen(false)}
-              className="absolute inset-0 bg-black/65 backdrop-blur-sm"
+              className="absolute inset-0 bg-black/70"
             />
 
             <motion.div
@@ -2314,7 +2299,7 @@ export default function MoreScreen({
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: '100%', opacity: 0.5 }}
               transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-              className="relative z-10 w-full max-w-[440px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-5 shadow-2xl max-h-[88vh] flex flex-col"
+              className="relative z-10 w-full max-w-[440px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-5 pb-[env(safe-area-inset-bottom,16px)] sm:pb-5 shadow-2xl max-h-[92dvh] flex flex-col"
             >
               {/* هدر مودال */}
               <div className="flex items-center justify-between pb-3 border-b border-base-500/30 shrink-0">
@@ -2418,13 +2403,13 @@ export default function MoreScreen({
       {/* مودال تایید پاکسازی داده‌ها */}
       <AnimatePresence>
         {clearDataModalOpen && (
-          <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="fixed inset-0 z-[1120] flex items-end sm:items-center justify-center p-0 sm:p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => !clearingData && setClearDataModalOpen(false)}
-              className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+              className="absolute inset-0 bg-black/75"
             />
 
             <motion.div
@@ -2432,7 +2417,7 @@ export default function MoreScreen({
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: '100%', opacity: 0 }}
               transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-              className="relative z-10 w-full max-w-sm rounded-t-3xl sm:rounded-3xl bg-base border border-danger/30 p-5 shadow-2xl flex flex-col space-y-4"
+              className="relative z-10 w-full max-w-sm rounded-t-3xl sm:rounded-3xl bg-base border border-danger/30 p-5 pb-[env(safe-area-inset-bottom,16px)] sm:pb-5 max-h-[92dvh] overflow-y-auto shadow-2xl flex flex-col space-y-4"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start gap-3">
@@ -2483,7 +2468,7 @@ export default function MoreScreen({
         {/* مودال تایید بازنشانی برنامه به بهستان */}
         {resetModalOpen && (
           <div
-            className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+            className="fixed inset-0 z-[1120] flex items-center justify-center p-4 bg-black/75"
             onClick={() => setResetModalOpen(false)}
           >
             <motion.div
@@ -2546,7 +2531,7 @@ export default function MoreScreen({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
             transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-            className="fixed bottom-20 left-4 right-4 z-[90] mx-auto max-w-sm p-3.5 rounded-2xl bg-base/95 backdrop-blur-md border border-success/35 shadow-2xl text-[12px] text-base-content font-bold flex items-center gap-2.5"
+            className="fixed bottom-20 left-4 right-4 z-[70] mx-auto max-w-sm p-3.5 rounded-2xl bg-base/95 border border-success/35 shadow-2xl text-[12px] text-base-content font-bold flex items-center gap-2.5"
           >
             <span className="w-7 h-7 rounded-xl bg-success text-success-content grid place-items-center shrink-0 shadow-xs">
               <CheckCircle2 className="w-4 h-4" />
@@ -2555,6 +2540,9 @@ export default function MoreScreen({
           </motion.div>
         )}
       </AnimatePresence>
+          </>,
+          document.body
+        )}
       {/* مودال تنظیم یادآور و آلارم کلاس‌ها (فقط نسخه نیتیو) */}
       {isNativeAlarms() && (
         <ClassAlarmModal
@@ -2589,3 +2577,5 @@ export default function MoreScreen({
     </div>
   );
 }
+
+export default memo(MoreScreen);

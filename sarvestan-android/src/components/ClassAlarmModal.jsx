@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   X,
   BellRing,
@@ -466,12 +468,15 @@ export default function ClassAlarmModal({ isOpen, onClose }) {
   };
 
 
-  return (
+  useBodyScrollLock(isOpen);
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <>
       <AnimatePresence>
         {isOpen && (
-        <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-4">
-          {/* پس‌زمینه تیره با بلر ملایم و انیمیشن محو خروج */}
+        <div className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center p-0 sm:p-4">
+          {/* پس‌زمینه تیره سبک */}
           <motion.div
             key="modal-backdrop"
             initial={{ opacity: 0 }}
@@ -479,7 +484,7 @@ export default function ClassAlarmModal({ isOpen, onClose }) {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.22 }}
             onClick={onClose}
-            className="absolute inset-0 bg-black/75 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/75"
           />
 
           {/* کانتینر اصلی مودال — با رنگ زمینه کاملاً کدر bg-base و انیمیشن اسلاید نرم */}
@@ -1015,6 +1020,7 @@ export default function ClassAlarmModal({ isOpen, onClose }) {
       onClose={() => setTimePickerOpen(false)}
       onConfirm={(newTime) => handleChangeSamadTime(newTime)}
     />
-  </>
+  </>,
+  document.body,
   );
 }

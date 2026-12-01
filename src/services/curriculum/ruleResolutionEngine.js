@@ -196,7 +196,7 @@ export function formatDnfExpression(dnf = [], nameResolver = (code) => code) {
     .join(' یا ');
 }
 
-function expandSnapshotEntry(entry) {
+function expandSnapshotEntry(entry, fallbackCode = '') {
   if (!entry) return null;
   const prereqDnf = (entry.p || []).map((cl) => ({
     terms: (cl || []).map(([code, mode]) => ({
@@ -211,7 +211,7 @@ function expandSnapshotEntry(entry) {
     })),
   }));
   return {
-    code: String(entry.c || ''),
+    code: String(entry.c || fallbackCode || ''),
     name: entry.n || '',
     units: Number(entry.u) || 0,
     courseType: entry.t || '',
@@ -240,7 +240,7 @@ export function resolveCatalogRules(catalog, blueprintSignature, profile = {}) {
     for (const [code, snapEntry] of Object.entries(catalog.resolvedByCourse || {})) {
       const normCode = extractDigitsCode(code);
       if (!normCode) continue;
-      const expanded = expandSnapshotEntry(snapEntry);
+      const expanded = expandSnapshotEntry(snapEntry, normCode);
       if (!expanded) continue;
       expanded.code = normCode;
       resolvedMap.set(normCode, expanded);

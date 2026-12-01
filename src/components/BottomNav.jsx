@@ -6,6 +6,7 @@ import {
   LayoutDashboard,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
+import LiquidGlassSurface from './LiquidGlassSurface';
 
 /**
  * ناوبری پایین — همه آیتم‌ها (شامل میز کار) یکسان:
@@ -80,10 +81,11 @@ export default function BottomNav({ active, onChange }) {
       />
 
       <div className="relative mx-auto max-w-[420px] px-3 pb-2.5 pt-0 pointer-events-auto">
-        <div
+        <LiquidGlassSurface
           dir="rtl"
-          className="relative rounded-[22px] bg-base/95 backdrop-blur-md border border-base-500/70 shadow-[0_8px_20px_-4px_rgba(0,0,0,0.35)] px-2 py-1"
-          style={{
+          className="relative rounded-[22px] shadow-[0_10px_28px_-6px_rgba(0,0,0,0.42)] px-2 py-1 [[datatheme*='sharp']_&]:rounded-none"
+          fallbackClassName="relative rounded-[22px] bg-base/95 border border-base-500/70 shadow-[0_8px_20px_-4px_rgba(0,0,0,0.35)] px-2 py-1 [[datatheme*='sharp']_&]:rounded-none"
+          fallbackStyle={{
             backgroundColor: 'color-mix(in oklab, var(--theme-color-base, #0a0a0c) 95%, transparent)',
             borderColor: 'color-mix(in oklab, var(--theme-color-base-500, #222222) 70%, transparent)',
           }}
@@ -98,14 +100,14 @@ export default function BottomNav({ active, onChange }) {
                 transform: `translate3d(-${activeIdx * 100}%, 0, 0)`,
               }}
             >
-              <div className="w-full h-full rounded-2xl bg-base-500/35 border border-base-500/50 shadow-sm" />
+              <div className="w-full h-full rounded-2xl bg-base-500/35 border border-base-500/50 shadow-sm [[datatheme*='sharp']_&]:rounded-none" />
             </div>
 
             {ALL_TABS.map((t) => (
               <NavTabItem key={t.id} {...t} active={active} onChange={onChange} />
             ))}
           </div>
-        </div>
+        </LiquidGlassSurface>
       </div>
     </nav>
   );
