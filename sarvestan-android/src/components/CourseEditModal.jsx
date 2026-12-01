@@ -307,13 +307,13 @@ export default function CourseEditModal({
     <>
       <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center p-0 sm:p-4">
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="absolute inset-0 bg-black/75 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/75"
           />
 
           <motion.div
@@ -929,7 +929,7 @@ export default function CourseEditModal({
         <AnimatePresence>
           {deleteConfirmModalOpen && (
             <div
-              className="fixed inset-0 z-[100060] flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs"
+              className="fixed inset-0 z-[1140] flex items-center justify-center p-4 bg-black/75"
               onClick={() => setDeleteConfirmModalOpen(false)}
             >
               <motion.div

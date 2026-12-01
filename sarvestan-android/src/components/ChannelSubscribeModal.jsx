@@ -1,9 +1,12 @@
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Bell, BookOpen, Feather, Megaphone } from 'lucide-react';
 import SarvSwitch from './SarvSwitch';
 import { toggleChannelSubscription } from '../services/feedService';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 export default function ChannelSubscribeModal({ isOpen, onClose, channels = [], subscribedIds = [] }) {
+  useBodyScrollLock(isOpen);
   const subscribedSet = new Set(subscribedIds);
 
   const handleToggle = (channelId) => {
@@ -37,22 +40,24 @@ export default function ChannelSubscribeModal({ isOpen, onClose, channels = [], 
     }
   };
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <AnimatePresence>
       {isOpen && (
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-[999] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
-          {/* پس‌زمینه محو و تاریک */}
+          {/* پس‌زمینه تیره سبک */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
             onClick={onClose}
-            className="absolute inset-0 bg-black/70 backdrop-blur-md"
+            className="absolute inset-0 bg-black/70"
           />
 
           {/* پنل مودال با ترنزیشن نرم اسپرینگ */}
@@ -166,6 +171,7 @@ export default function ChannelSubscribeModal({ isOpen, onClose, channels = [], 
           </motion.div>
         </div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   LogOut,
   X,
@@ -54,8 +56,11 @@ export default function LoginModal({ isOpen, onClose }) {
 
   const isLoggedIn = !!profile.isLoggedIn;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
+  useBodyScrollLock(true);
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-black/70">
       <motion.div
         initial={{ opacity: 0, scale: 0.96, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -86,7 +91,17 @@ export default function LoginModal({ isOpen, onClose }) {
         </div>
 
         {/* Switch: Behestan ↔ Sarvestan */}
-        <div className="sarv-seg">
+        <div className="sarv-seg relative">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-1 right-1 z-0 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            style={{
+              width: 'calc(50% - 0.25rem)',
+              transform: `translate3d(${mode === 'sarvestan' ? '-100%' : '0%'}, 0, 0)`,
+            }}
+          >
+            <div className="w-full h-full bg-primary rounded-[var(--radius-button,0.75rem)]" />
+          </div>
           <button
             type="button"
             onClick={() => setMode('behestan')}
@@ -96,13 +111,6 @@ export default function LoginModal({ isOpen, onClose }) {
                 : 'text-neutral hover:text-base-content font-medium z-10'
             }`}
           >
-            {mode === 'behestan' && (
-              <motion.span
-                layoutId="loginModePill"
-                className="absolute inset-0 bg-primary rounded-[var(--radius-button,0.75rem)] z-0"
-                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-              />
-            )}
             <span className="relative z-10 inline-flex items-center gap-1.5">
               <Landmark className="w-3.5 h-3.5" />
               بهستان
@@ -117,13 +125,6 @@ export default function LoginModal({ isOpen, onClose }) {
                 : 'text-neutral hover:text-base-content font-medium z-10'
             }`}
           >
-            {mode === 'sarvestan' && (
-              <motion.span
-                layoutId="loginModePill"
-                className="absolute inset-0 bg-primary rounded-[var(--radius-button,0.75rem)] z-0"
-                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-              />
-            )}
             <span className="relative z-10 inline-flex items-center gap-1.5">
               <LayoutDashboard className="w-3.5 h-3.5" />
               سروستان
@@ -263,6 +264,7 @@ export default function LoginModal({ isOpen, onClose }) {
           )}
         </AnimatePresence>
       </motion.div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
   Rocket,
@@ -205,15 +207,18 @@ export default function UpdateModal({ release, onClose }) {
     );
   };
 
-  return (
-    <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-4">
-      {/* پس‌زمینه تاریک با بلر */}
+  useBodyScrollLock(true);
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center p-0 sm:p-4">
+      {/* پس‌زمینه تیره سبک */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={!isDownloading ? onClose : undefined}
-        className="absolute inset-0 bg-black/65 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/70"
       />
 
       {/* پنجره مودال */}
@@ -412,6 +417,7 @@ export default function UpdateModal({ release, onClose }) {
           </div>
         </div>
       </motion.div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -421,7 +421,7 @@ ${modeObj.goalPrompt}
   return createPortal(
     <AnimatePresence>
       <div
-        className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center p-0 sm:p-4"
+        className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center p-0 sm:p-4"
         dir="rtl"
       >
         {/* لایه تیره پس‌زمینه هماهنگ با مودال‌های سروستان */}
@@ -430,7 +430,7 @@ ${modeObj.goalPrompt}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
-          className="absolute inset-0 bg-black/70 backdrop-blur-md"
+          className="absolute inset-0 bg-black/70"
         />
 
         {/* بدنه شیت مودال با گوشه‌های گرد و پدینگ سرو */}

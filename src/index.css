@@ -472,11 +472,11 @@ html[data-anim-level="1"] {
 
 @keyframes sarvTabInNext {
   from { opacity: 0.4; transform: translate3d(-18px, 0, 0); }
-  to   { opacity: 1;   transform: translate3d(0, 0, 0); }
+  to   { opacity: 1;   transform: none; }
 }
 @keyframes sarvTabInPrev {
   from { opacity: 0.4; transform: translate3d(18px, 0, 0); }
-  to   { opacity: 1;   transform: translate3d(0, 0, 0); }
+  to   { opacity: 1;   transform: none; }
 }
-.sarv-tab-in-next { animation: sarvTabInNext 0.17s cubic-bezier(0.22, 1, 0.36, 1) both; }
-.sarv-tab-in-prev { animation: sarvTabInPrev 0.17s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.sarv-tab-in-next { animation: sarvTabInNext 0.17s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.sarv-tab-in-prev { animation: sarvTabInPrev 0.17s cubic-bezier(0.22, 1, 0.36, 1) backwards; }

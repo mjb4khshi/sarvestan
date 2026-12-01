@@ -265,7 +265,7 @@ export default function SarvDatePickerModal({
     <AnimatePresence>
       {isOpen && (
         <div
-          className="fixed inset-0 z-[100050] flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs"
+          className="fixed inset-0 z-[1140] flex items-center justify-center p-4 bg-black/70"
           onClick={onClose}
         >
           <motion.div

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   QrCode,
   Upload,
@@ -73,8 +75,11 @@ export default function WebConnectGate({ onDataLoaded }) {
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-[50] flex items-center justify-center p-4 bg-base/80 backdrop-blur-xl overflow-y-auto" dir="rtl">
+  useBodyScrollLock(true);
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-base/95 overflow-y-auto" dir="rtl">
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 16 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -204,6 +209,7 @@ export default function WebConnectGate({ onDataLoaded }) {
           if (onDataLoaded) onDataLoaded(bundle);
         }}
       />
-    </div>
+    </div>,
+    document.body,
   );
 }

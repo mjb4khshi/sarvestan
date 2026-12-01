@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { memo, useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Award,
@@ -43,7 +43,7 @@ function scoreColor(scoreVal, status) {
   return 'text-danger bg-danger-soft font-black';
 }
 
-export default function GradesScreen({ onNavigate }) {
+function GradesScreen({ onNavigate }) {
   const [storeVer, setStoreVer] = useState(0);
   useEffect(() => {
     const unsub = subscribeStore(() => setStoreVer((v) => v + 1));
@@ -286,17 +286,9 @@ export default function GradesScreen({ onNavigate }) {
                   type="button"
                   onClick={() => setSelectedTermId(t.id)}
                   className={`relative py-2 px-3.5 rounded-xl text-center transition-colors select-none outline-none shrink-0 flex-1 min-w-[96px] ${
-                    isSelected ? 'text-primary-content font-bold' : 'text-neutral hover:text-base-content'
+                    isSelected ? 'bg-primary text-primary-content font-bold shadow-sm' : 'text-neutral hover:text-base-content'
                   }`}
                 >
-                  {/* مستطیل شناور متحرک زیر تب فعال */}
-                  {isSelected && (
-                    <motion.span
-                      layoutId="termActivePill"
-                      className="absolute inset-0 rounded-xl bg-primary shadow-sm z-0"
-                      transition={{ type: 'tween', duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
-                    />
-                  )}
                   <span className="relative z-10 block whitespace-nowrap">
                     <p className="text-[11.5px] leading-tight font-black">{toFaDigits(t.shortName)}</p>
                     <p className="text-[10px] font-mono mt-0.5 opacity-90 sarv-privacy">معدل: {toFaDigits(t.gpa)}</p>
@@ -702,3 +694,5 @@ export default function GradesScreen({ onNavigate }) {
     </div>
   );
 }
+
+export default memo(GradesScreen);

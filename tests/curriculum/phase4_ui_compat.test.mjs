@@ -442,13 +442,81 @@ test('Bug 3 regression: 213 electives filter Master/PhD levels & non-primary pre
   const qrSnap = buildResolvedRulesSnapshot({ blueprint: canon.blueprint, catalog: canon.catalog, profile: {}, overrides });
   assert.ok(qrSnap.rbc['6662100'], 'Pinned secondary elective must stay in rbc');
   assert.ok(!qrSnap.rbc['6662101'], 'Unpinned secondary electives should not duplicate into rbc');
-  assert.ok(Array.isArray(qrSnap.el) && Array.isArray(qrSnap.el[0]), 'el must be compact tuple array');
+  assert.equal(qrSnap.el, undefined, 'secondaryElectiveTuples (el) must be omitted to keep QR small');
+  const bpEntry = qrSnap.rbc['6660001'];
+  assert.ok(bpEntry && bpEntry.c === undefined && bpEntry.n === undefined && bpEntry.t === undefined, '284 blueprint course in rbc omits c, n, t');
+  const primEntry = qrSnap.rbc['6660101'];
+  assert.ok(primEntry && primEntry.n && primEntry.u, 'Primary elective outside 284 keeps n and u');
   const gzBytes = zlib.gzipSync(Buffer.from(JSON.stringify(qrSnap), 'utf8')).byteLength;
-  assert.ok(gzBytes < 2800, `Expected 213-elective QR snapshot gzip < 2800B, got ${gzBytes}B`);
+  assert.ok(gzBytes < 2500, `Expected 213-elective QR snapshot gzip < 2500B, got ${gzBytes}B`);
 
-  // Verify destination QR decoding keeps identical electivePool
+  // Verify destination QR decoding keeps primary + pinned electivePool
   const destCanon = adaptBehestan2ToCanonical({ curriculumReport, qrResolvedRules: qrSnap, profile: {} });
   const destRes = evaluateCurriculum({ ...destCanon, curriculumOverrides: overrides });
   assert.equal(destRes.electivePool.length, evalRes.electivePool.length);
-  assert.equal(destRes.secondaryElectivePool.length, evalRes.secondaryElectivePool.length);
+  assert.ok(destRes.electivePool.every((c) => Boolean(c.name) && c.units > 0));
+});
+
+test('Phase 1.1 regression: cat.isOutside does not consume outsidePassedUnits, and What-If splits assumedInProgramUnits vs assumedOutsideUnits', async () => {
+  const { storage } = makeMemStorage();
+  globalThis.localStorage = storage;
+
+  const { buildCurriculumState } = await import('../../src/services/curriculumEngine.js');
+
+  const curriculumReport = {
+    schemaVersion: 2,
+    programSignature: {
+      raw: '3_0_666056_4041_4041',
+      level: '3',
+      shift: '0',
+      programCode: '666056',
+      deptCode: '666',
+      facultyCode: '66',
+      entryTerm: 4041,
+      applyTerm: 4041,
+    },
+    categories: [
+      {
+        title: 'دروس پایه',
+        minCourses: 1, maxCourses: 2, passedCourses: 1,
+        minUnits: 28, maxUnits: 28, passedUnits: 28,
+        isOutside: false, isElectivePoolOnly: false,
+        courses: [
+          { code: '6660001', name: 'مبانی مهندسی', units: 28, isPassed: true, status: 'قبول', termId: '4041' },
+          { code: '6660002', name: 'کارگاه تخصصی', units: 8, isPassed: false, status: 'در حال اخذ', termId: '4051' },
+        ],
+      },
+      {
+        title: 'دروس خارج از برنامه',
+        minCourses: 0, maxCourses: 0, passedCourses: 1,
+        minUnits: 0, maxUnits: 0, passedUnits: 3,
+        isOutside: true, isElectivePoolOnly: false,
+        courses: [
+          { code: '4210115', name: 'فیزیک ۲', units: 3, isPassed: true, status: 'قبول', termId: '4042' },
+        ],
+      },
+    ],
+  };
+
+  const courses = [
+    { code: '6660001', name: 'مبانی مهندسی', units: 28, grade: 18, passed: true, termId: '4041' },
+    { code: '4210115', name: 'فیزیک ۲', units: 3, grade: 16, passed: true, termId: '4042' },
+    { code: '6660002', name: 'کارگاه تخصصی', units: 8, regStatus: 'registered', termId: '4051' },
+    { code: '9910001', name: 'درس جاری خارج از برنامه', units: 8, regStatus: 'registered', termId: '4051' },
+  ];
+
+  const currentState = buildCurriculumState(courses, {}, null, curriculumReport, { mode: 'current' });
+  assert.equal(currentState.passedCredits, 28);
+  assert.equal(currentState.outsidePassedCredits, 3);
+  assert.equal(currentState.totalTranscriptPassedCredits, 31);
+  assert.equal(currentState.enrolledCredits, 16);
+  assert.equal(currentState.meta.inProgramEnrolledUnits, 8);
+  assert.equal(currentState.meta.outsideEnrolledUnits, 8);
+
+  const whatIfState = buildCurriculumState(courses, {}, null, curriculumReport, { mode: 'whatIfNextTerm' });
+  assert.equal(whatIfState.assumedInProgramUnits, 8);
+  assert.equal(whatIfState.assumedOutsideUnits, 8);
+  assert.equal(whatIfState.meta.assumedPassedUnits, 16);
+  assert.equal(whatIfState.passedCredits, 36);
+  assert.equal(whatIfState.outsidePassedCredits, 11);
 });

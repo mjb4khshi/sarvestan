@@ -17,6 +17,7 @@
     "@capacitor/core": "^7.6.9",
     "canvas-confetti": "^1.9.4",
     "framer-motion": "^12.4.7",
+    "glisse": "^1.0.2",
     "jsqr": "^1.4.0",
     "lucide-react": "^1.16.0",
     "qrcode": "^1.5.4",

@@ -83,7 +83,7 @@ export default function CelebrationBanner() {
 
   const content = (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[1050] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" dir="rtl">
+      <div className="fixed inset-0 z-[1120] flex items-center justify-center p-4 bg-black/65" dir="rtl">
         <motion.div
           initial={{ opacity: 0, scale: 0.9, y: 16 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}

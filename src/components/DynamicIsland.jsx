@@ -64,7 +64,7 @@ export default function DynamicIsland({ currentTab, onNavigate }) {
         exit={{ y: -50, scale: 0.85, opacity: 0 }}
         transition={{ type: 'spring', stiffness: 450, damping: 28 }}
         onClick={() => onNavigate?.('study')}
-        className="fixed top-3 left-1/2 -translate-x-1/2 z-[9990] flex items-center gap-2.5 px-3.5 py-1.5 bg-slate-950/95 text-white border border-white/20 rounded-full shadow-[0_12px_40px_rgba(0,0,0,0.6)] backdrop-blur-xl cursor-pointer select-none active:scale-95 transition-transform"
+        className="fixed top-3 left-1/2 -translate-x-1/2 z-[1150] flex items-center gap-2.5 px-3.5 py-1.5 bg-slate-950/95 text-white border border-white/20 rounded-full shadow-[0_12px_40px_rgba(0,0,0,0.6)] cursor-pointer select-none active:scale-95 transition-transform"
         dir="rtl"
         title="مشاهده برنامه مطالعه و تایمر"
       >

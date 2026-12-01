@@ -1,10 +1,13 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, ExternalLink, Calendar, Feather, BookOpen, Megaphone } from 'lucide-react';
 import { toFaDigits } from '../utils/faDigits';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import MarkdownView from './MarkdownView';
 
 export default function FeedModal({ post, isOpen, onClose }) {
+  useBodyScrollLock(isOpen);
   const [activePost, setActivePost] = useState(post);
 
   useEffect(() => {
@@ -32,22 +35,24 @@ export default function FeedModal({ post, isOpen, onClose }) {
     return <BookOpen className="w-4 h-4" />;
   };
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <AnimatePresence>
       {isOpen && currentPost && (
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-[999] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
-          {/* پس‌زمینه بلورین */}
+          {/* پس‌زمینه تیره سبک */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
             onClick={onClose}
-            className="absolute inset-0 bg-black/70 backdrop-blur-md"
+            className="absolute inset-0 bg-black/70"
           />
 
           {/* محتوای مودال با ترنزیشن نرم */}
@@ -126,6 +131,7 @@ export default function FeedModal({ post, isOpen, onClose }) {
           </motion.div>
         </div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

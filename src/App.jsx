@@ -431,7 +431,7 @@ function Shell() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 16, scale: 0.95 }}
               transition={{ duration: 0.16 }}
-              className="fixed bottom-20 left-4 right-4 z-[999] mx-auto max-w-xs px-4 py-2.5 rounded-2xl bg-base-content text-base text-[12px] font-bold text-center shadow-2xl backdrop-blur-md border border-base-500/30 pointer-events-none"
+              className="fixed bottom-20 left-4 right-4 z-[70] mx-auto max-w-xs px-4 py-2.5 rounded-2xl bg-base-content text-base text-[12px] font-bold text-center shadow-2xl border border-base-500/30 pointer-events-none"
             >
               برای خروج از برنامه، دوباره بازگشت را بزنید
             </motion.div>

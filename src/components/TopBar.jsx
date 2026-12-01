@@ -248,14 +248,14 @@ export default function TopBar({ title, onBack }) {
         createPortal(
           <AnimatePresence>
             {themeSheetOpen && (
-              <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center">
+              <div className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center">
                 {/* Backdrop */}
                 <motion.div
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   onClick={() => setThemeSheetOpen(false)}
-                  className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+                  className="absolute inset-0 bg-black/70"
                 />
 
                 {/* Sheet Panel */}
@@ -394,13 +394,13 @@ export default function TopBar({ title, onBack }) {
         createPortal(
           <AnimatePresence>
             {notifySheetOpen && (
-              <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center">
+              <div className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center">
                 <motion.div
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   onClick={() => setNotifySheetOpen(false)}
-                  className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+                  className="absolute inset-0 bg-black/70"
                 />
 
                 <motion.div
