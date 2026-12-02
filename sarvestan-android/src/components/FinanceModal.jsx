@@ -2,8 +2,10 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { CreditCard, X } from 'lucide-react';
 import FinanceScreen from '../screens/FinanceScreen';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 export default function FinanceModal({ isOpen, onClose, onNavigate }) {
+  useBodyScrollLock(Boolean(isOpen));
   if (!isOpen) return null;
 
   const content = (

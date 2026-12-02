@@ -799,11 +799,12 @@ export function getCurriculumView() {
 
   return buildCurriculumState(all, snap.profile, snap.curriculumStats, snap.curriculumReport, {
     report107Index: snap.report107Index,
+    prereqGraph: snap.prereqGraph,
     qrResolvedRules: snap.qrResolvedRules,
     reg77: snap.reg77,
     schedule: snap.schedule,
     curriculumOverrides: snap.curriculumOverrides,
-  });
+  }, snap.prereqGraph);
 }
 
 function buildTermsFromLive(snap) {

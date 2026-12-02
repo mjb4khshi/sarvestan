@@ -36,6 +36,7 @@ import { rearmIfEnabled } from './services/classAlarms';
 import { initMehestanBridge } from './services/mehestanBridge';
 import CommandPalette from './components/CommandPalette';
 import CelebrationBanner from './components/CelebrationBanner';
+import PurePersianRuntime from './components/PurePersianRuntime';
 import { togglePrivacyMode, usePrivacyMode } from './services/privacyMode';
 
 const TITLES = {
@@ -485,6 +486,7 @@ export default function App() {
           <LoginGate />
           <SsoCallbackBridge />
           <DataBootstrap />
+          <PurePersianRuntime />
           <Shell />
         </div>
       </ThemeProvider>

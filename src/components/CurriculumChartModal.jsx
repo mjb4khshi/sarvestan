@@ -43,8 +43,10 @@ import {
   addCustomCurriculumCourse,
   removeCustomCurriculumCourse,
   togglePinnedElective,
+  setCourseCategoryOverride,
   resetAllCurriculumOverrides,
 } from '../services/curriculumEngine';
+import { openLoginModal } from '../services/loginFlow';
 import {
   ELIGIBILITY_STATUS,
   FALLBACK_MODES,
@@ -146,6 +148,8 @@ export default function CurriculumChartModal({
 
   // همگام‌سازی قوانین ۱۰۷، ایمپورت/اکسپورت قالب و تاییدیه‌های درون‌مودال (بدون alert/confirm)
   const [refreshing107, setRefreshing107] = useState(false);
+  const [refresh107Progress, setRefresh107Progress] = useState(null); // { done, total, faculty }
+  const [sessionExpiredAlert, setSessionExpiredAlert] = useState('');
   const [showAllFacultyElectives, setShowAllFacultyElectives] = useState(false);
   const [inlineNotice, setInlineNotice] = useState(null); // { tone: 'success'|'warn'|'danger'|'info', text }
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
@@ -154,6 +158,11 @@ export default function CurriculumChartModal({
 
   // پوستر گرافیکی
   const [posterPreview, setPosterPreview] = useState(null);
+  const [posterOptions, setPosterOptions] = useState({
+    layout: 'blueprint',
+    anonymous: false,
+    highlightCritical: true,
+  });
   const [posterGenerating, setPosterGenerating] = useState(false);
   const [posterMsg, setPosterMsg] = useState('');
   const [copiedPoster, setCopiedPoster] = useState(false);
@@ -246,12 +255,14 @@ export default function CurriculumChartModal({
       liveSnap?.curriculumReport || null,
       {
         report107Index: liveSnap?.report107Index,
+        prereqGraph: liveSnap?.prereqGraph,
         qrResolvedRules: liveSnap?.qrResolvedRules,
         reg77: liveSnap?.reg77,
         schedule: liveSnap?.schedule,
         curriculumOverrides: liveSnap?.curriculumOverrides,
         mode: simMode,
       },
+      liveSnap?.prereqGraph,
     );
   }, [liveSnap, curriculumState, student, simMode]);
 
@@ -263,6 +274,8 @@ export default function CurriculumChartModal({
     outsidePassedCredits = 0,
     totalTranscriptPassedCredits = 0,
     enrolledCredits = 0,
+    inProgramEnrolledCredits = 0,
+    outsideEnrolledCredits = 0,
     remainingCredits = 0,
     progressPercent = 0,
     availableCount = 0,
@@ -326,10 +339,15 @@ export default function CurriculumChartModal({
     }
   })();
 
+  const isSessionError = (msg) =>
+    /sid|ticket|401|403|نشست|منقضی|unauthoriz|session|expired|login/i.test(String(msg || ''));
+
   // به‌روزرسانی قوانین گزارش ۱۰۷
   const handleRefresh107 = async () => {
     if (refreshing107) return;
     setRefreshing107(true);
+    setSessionExpiredAlert('');
+    setRefresh107Progress(null);
     try {
       const requiredFacs = extractRequiredFacultyCodes({
         curriculumReport: liveSnap?.curriculumReport,
@@ -351,14 +369,14 @@ export default function CurriculumChartModal({
           if (res?.ok) {
             showNotice(`درخواست به‌روزرسانی ۱۰۷ برای ${toFaDigits(requiredFacs.length)} دانشکده به تب بهستان ارسال شد.`, 'success');
           } else {
-            showNotice('تب فعالی از بهستان یافت نشد؛ لطفاً یک بار صفحه بهستان را باز کنید.', 'warn');
+            setSessionExpiredAlert('تب فعالی از بهستان یافت نشد یا نشست منقضی شده است.');
           }
           return;
         }
       }
 
       if (!isSessionAlive()) {
-        showNotice('نشست بهستان فعال نیست؛ ابتدا وارد شوید یا از ایمپورت قالب چارت استفاده کنید.', 'warn');
+        setSessionExpiredAlert('نشست بهستان منقضی شده است.');
         return;
       }
 
@@ -368,7 +386,9 @@ export default function CurriculumChartModal({
       });
       let okCount = 0;
       let errMsg = '';
-      for (const fc of staleOrAll) {
+      for (let i = 0; i < staleOrAll.length; i++) {
+        const fc = staleOrAll[i];
+        setRefresh107Progress({ done: i + 1, total: staleOrAll.length, faculty: fc });
         const res = await fetchReport107ByFaculty(fc);
         if (!res?.error) okCount++;
         else errMsg = res.error;
@@ -376,13 +396,20 @@ export default function CurriculumChartModal({
       if (okCount > 0) {
         setCurriculumTick((t) => t + 1);
         showNotice(`قوانین ۱۰۷ برای ${toFaDigits(okCount)} دانشکده با موفقیت به‌روز شد ✓`, 'success');
+      } else if (isSessionError(errMsg)) {
+        setSessionExpiredAlert('نشست بهستان منقضی شده است.');
       } else {
         showNotice(errMsg || 'گزارش ۱۰۷ در سامانه این دانشگاه در دسترس نبود.', 'warn');
       }
     } catch (e) {
-      showNotice(`خطا در به‌روزرسانی ۱۰۷: ${e?.message || e}`, 'danger');
+      if (isSessionError(e?.message || e)) {
+        setSessionExpiredAlert('نشست بهستان منقضی شده است.');
+      } else {
+        showNotice(`خطا در به‌روزرسانی ۱۰۷: ${e?.message || e}`, 'danger');
+      }
     } finally {
       setRefreshing107(false);
+      setRefresh107Progress(null);
     }
   };
 
@@ -528,7 +555,8 @@ export default function CurriculumChartModal({
   };
 
   // پوستر گرافیکی
-  const handleGeneratePoster = async () => {
+  const handleGeneratePoster = async (overrideOpts = null) => {
+    const opts = overrideOpts || posterOptions;
     setPosterGenerating(true);
     setPosterMsg('');
     try {
@@ -536,9 +564,16 @@ export default function CurriculumChartModal({
         theme: currentTheme,
         curriculumState: effectiveCurriculum,
         student: student || liveSnap?.profile || {},
+        options: opts,
       });
       const url = canvasToDataUrl(canvas);
-      setPosterPreview({ canvas, url });
+      setPosterPreview({
+        canvas,
+        url,
+        width: canvas.width,
+        height: canvas.height,
+        layout: opts.layout,
+      });
     } catch (err) {
       console.error('[Poster Error]', err);
       showNotice('خطا در تولید پوستر چارت.', 'danger');
@@ -547,12 +582,23 @@ export default function CurriculumChartModal({
     }
   };
 
+  const handleUpdatePosterOption = (patch) => {
+    const next = { ...posterOptions, ...patch };
+    setPosterOptions(next);
+    handleGeneratePoster(next);
+  };
+
+  const getPosterFileName = () =>
+    posterPreview?.layout === 'story'
+      ? 'sarvestan-curriculum-story.png'
+      : 'sarvestan-curriculum-blueprint.png';
+
   const handleSharePoster = async () => {
     if (!posterPreview?.canvas) return;
     try {
       const res = await shareCanvas(posterPreview.canvas, {
-        filename: 'sarvestan-curriculum.png',
-        title: `چارت تحصیلی ${student?.fullName || ''} — سروستان`,
+        filename: getPosterFileName(),
+        title: `چارت تحصیلی ${posterOptions.anonymous ? '' : (student?.fullName || '')} — سروستان`.trim(),
       });
       if (res === 'downloaded') setPosterMsg('تصویر با موفقیت ذخیره شد ✓');
     } catch (e) {
@@ -563,7 +609,7 @@ export default function CurriculumChartModal({
   const handleDownloadPoster = async () => {
     if (!posterPreview?.canvas) return;
     try {
-      await saveCanvasImage(posterPreview.canvas, 'sarvestan-curriculum-chart.png');
+      await saveCanvasImage(posterPreview.canvas, getPosterFileName());
       setPosterMsg('تصویر با موفقیت ذخیره شد ✓');
     } catch (e) {
       setPosterMsg('خطا در ذخیره تصویر: ' + String(e?.message || e));
@@ -637,7 +683,7 @@ export default function CurriculumChartModal({
                 {degreeTitle} · {toFaDigits(totalCredits)} واحد مصوب
                 {outsidePassedCredits > 0 && (
                   <span className="text-primary font-bold mr-1">
-                    (+{toFaDigits(outsidePassedCredits)} خارج از برنامه)
+                    (شامل {toFaDigits(outsidePassedCredits)} و خارج برنامه)
                   </span>
                 )}
               </p>
@@ -818,10 +864,99 @@ export default function CurriculumChartModal({
           )}
         </div>
 
-        {/* ۲. بدنه اصلی اسکرول‌پذیر */}
-        <div className="overflow-y-auto flex-1 py-3 space-y-3.5 pr-0.5 no-scrollbar">
-          {/* بنر حالت What-If یا Fallback دانشگاه‌ها */}
-          {simMode === 'whatIfNextTerm' && (
+        {/* ۲. بدنه اصلی (در تب گراف بدون اسکرول داخلی تا بوم کل ارتفاع را پر کند) */}
+        <div
+          className={
+            activeTab === 'graph' && !isEmptyChart
+              ? 'flex-1 min-h-0 flex flex-col pt-2.5 overflow-hidden'
+              : 'overflow-y-auto flex-1 py-3 space-y-3.5 pr-0.5 no-scrollbar'
+          }
+        >
+          {/* کارت مدیریت هوشمند انقضای نشست (بدون ارور خشک) */}
+          {sessionExpiredAlert && (
+            <div className="p-3 rounded-2xl bg-base-500/20 border border-warn/45 space-y-2 text-[11px]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-warn font-black">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{sessionExpiredAlert}</span>
+                </div>
+                <button type="button" onClick={() => setSessionExpiredAlert('')} className="text-neutral cursor-pointer">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {isExtEnv ? (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const loader = Object.values(EXTENSION_BRIDGE_LOADERS)[0];
+                      if (loader) {
+                        const mod = await loader();
+                        if (mod?.isBehestanOverlay?.()) {
+                          mod.closeBehestanOverlay?.();
+                          return;
+                        }
+                      }
+                      window.open('https://golestan.kntu.ac.ir', '_blank');
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-primary text-primary-content font-bold cursor-pointer"
+                  >
+                    رفرش و ورود در بهستان
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      openLoginModal?.();
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-primary text-primary-content font-bold cursor-pointer"
+                  >
+                    ورود مجدد به بهستان
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleRefresh107}
+                  className="px-3 py-1.5 rounded-xl bg-base-500/30 text-base-content font-bold cursor-pointer flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>تلاش مجدد</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* نوار پیشرفت زنده هنگام به‌روزرسانی ۱۰۷ روی چارت لودشده */}
+          {refreshing107 && !isEmptyChart && (
+            <div className="p-2.5 rounded-2xl bg-primary-soft border border-primary/35 space-y-1.5 text-[11px] text-primary font-bold shrink-0">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <span>
+                    {refresh107Progress
+                      ? `در حال دریافت قوانین دانشکده ${toFaDigits(refresh107Progress.done)} از ${toFaDigits(refresh107Progress.total)}...`
+                      : 'در حال دریافت قوانین گزارش ۱۰۷...'}
+                  </span>
+                </span>
+                {refresh107Progress && (
+                  <span className="font-mono text-[10px]">
+                    {toFaDigits(Math.round((refresh107Progress.done / Math.max(1, refresh107Progress.total)) * 100))}٪
+                  </span>
+                )}
+              </div>
+              {refresh107Progress && (
+                <div className="h-1.5 rounded-full bg-base/60 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-primary transition-all duration-300"
+                    style={{ width: `${Math.round((refresh107Progress.done / Math.max(1, refresh107Progress.total)) * 100)}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* بنر حالت What-If یا Fallback دانشگاه‌ها (در تب گراف موقتاً جمع می‌شوند) */}
+          {activeTab !== 'graph' && simMode === 'whatIfNextTerm' && (
             <div className="p-2.5 rounded-2xl bg-primary-soft border border-primary/35 flex items-center gap-2 text-[11px] text-primary font-bold">
               <Sparkles className="w-4 h-4 shrink-0" />
               <span>
@@ -830,7 +965,7 @@ export default function CurriculumChartModal({
             </div>
           )}
 
-          {!isEmptyChart && fallbackMode === FALLBACK_MODES.REPORT_284_ONLY && (
+          {activeTab !== 'graph' && !isEmptyChart && fallbackMode === FALLBACK_MODES.REPORT_284_ONLY && (
             <div className="p-2.5 rounded-2xl bg-base-500/20 border border-warn/40 flex items-center gap-2 text-[11px] text-base-content">
               <AlertTriangle className="w-4 h-4 shrink-0 text-warn" />
               <span>
@@ -839,7 +974,7 @@ export default function CurriculumChartModal({
             </div>
           )}
 
-          {!isEmptyChart && missingFaculties.length > 0 && fallbackMode === FALLBACK_MODES.FULL_DYNAMIC && (
+          {activeTab !== 'graph' && !isEmptyChart && missingFaculties.length > 0 && fallbackMode === FALLBACK_MODES.FULL_DYNAMIC && (
             <div className="p-2 rounded-xl bg-base-500/15 border border-base-500/30 flex items-center justify-between gap-2 text-[10.5px] text-neutral">
               <span>
                 قوانین دانشکده‌های ({toFaDigits(missingFaculties.join('، '))}) هنوز کش نشده‌اند.
@@ -854,7 +989,7 @@ export default function CurriculumChartModal({
             </div>
           )}
 
-          {fallbackMode === FALLBACK_MODES.TRANSCRIPT_STATS_ONLY && !isEmptyChart && (
+          {activeTab !== 'graph' && fallbackMode === FALLBACK_MODES.TRANSCRIPT_STATS_ONLY && !isEmptyChart && (
             <div className="p-2.5 rounded-2xl bg-base-500/20 border border-base-500/35 flex items-center gap-2 text-[11px] text-neutral">
               <Info className="w-4 h-4 shrink-0 text-primary" />
               <span>
@@ -863,8 +998,33 @@ export default function CurriculumChartModal({
             </div>
           )}
 
-          {/* حالت خالی برای کاربر وب بدون داده */}
-          {isEmptyChart ? (
+          {/* اسکلت بارگذاری در صورت خالی بودن چارت هنگام واکشی */}
+          {isEmptyChart && refreshing107 ? (
+            <div className="space-y-3 animate-pulse">
+              <div className="sarv-card p-3.5 border border-base-500/30 space-y-2.5">
+                <div className="flex justify-between">
+                  <div className="h-4 w-32 rounded-lg bg-base-500/30" />
+                  <div className="h-4 w-12 rounded-lg bg-base-500/30" />
+                </div>
+                <div className="h-2.5 rounded-full bg-base-500/25" />
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[0, 1, 2, 3].map((i) => (
+                    <div key={i} className="h-14 rounded-xl bg-base-500/20" />
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-base-500/15">
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="h-8 rounded-xl bg-base-500/25" />
+                ))}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="h-20 rounded-2xl bg-base-500/20 border border-base-500/25" />
+                ))}
+              </div>
+            </div>
+          ) : isEmptyChart ? (
             <div className="p-6 rounded-3xl bg-base-500/15 border border-base-500/30 text-center space-y-3">
               <GraduationCap className="w-10 h-10 text-primary mx-auto opacity-85" />
               <div className="space-y-1">
@@ -896,7 +1056,8 @@ export default function CurriculumChartModal({
             </div>
           ) : (
             <>
-              {/* کارت پیشرفت کل و کنترل بازگشت تغییرات دستی */}
+              {/* کارت پیشرفت کل و کنترل بازگشت تغییرات دستی (در تب گراف جمع می‌شود) */}
+              {activeTab !== 'graph' && (
               <div className="sarv-card p-3.5 bg-accent-soft/20 border border-accent/25">
                 <div className="flex items-center justify-between mb-2">
                   <div className="flex items-center gap-2">
@@ -932,17 +1093,13 @@ export default function CurriculumChartModal({
                     <span className="text-[9.5px] text-neutral block">پاس‌شده</span>
                     <p className="text-[13.5px] font-black text-success mt-0.5">
                       {toFaDigits(passedCredits)}
-                      {assumedInProgramUnits > 0 && (
-                        <span className="text-[9px] text-primary mr-1">(+{toFaDigits(assumedInProgramUnits)})</span>
+                      {assumedPassedUnits > 0 && (
+                        <span className="text-[9px] text-primary mr-1">(+{toFaDigits(assumedPassedUnits)})</span>
                       )}
                     </p>
                     {outsidePassedCredits > 0 && (
-                      <span
-                        className="text-[8.5px] text-neutral block mt-0.5 truncate"
-                        title={`کل کارنامه: ${toFaDigits(totalTranscriptPassedCredits)} واحد`}
-                      >
-                        +{toFaDigits(outsidePassedCredits)} و خارج برنامه
-                        {assumedOutsideUnits > 0 ? ` (+${toFaDigits(assumedOutsideUnits)})` : ''}
+                      <span className="text-[8.5px] text-neutral block mt-0.5 leading-tight">
+                        شامل {toFaDigits(outsidePassedCredits)} و خارج برنامه
                       </span>
                     )}
                   </div>
@@ -951,6 +1108,11 @@ export default function CurriculumChartModal({
                     <p className="text-[13.5px] font-black text-accent mt-0.5">
                       {toFaDigits(enrolledCredits)}
                     </p>
+                    {outsideEnrolledCredits > 0 && (
+                      <span className="text-[8.5px] text-neutral block mt-0.5 leading-tight">
+                        شامل {toFaDigits(outsideEnrolledCredits)} و خارج برنامه
+                      </span>
+                    )}
                   </div>
                   <div className="rounded-xl p-2 bg-base/75 border border-base-500/20">
                     <span className="text-[9.5px] text-neutral block">آماده انتخاب</span>
@@ -966,9 +1128,10 @@ export default function CurriculumChartModal({
                   </div>
                 </div>
               </div>
+              )}
 
               {/* ۳. ناوبری ۴ تب اصلی (Sticky) */}
-              <div className="sticky top-0 z-20 bg-base/95 pt-1 pb-2 -mx-0.5 px-0.5">
+              <div className={activeTab === 'graph' ? 'shrink-0 pb-2' : 'sticky top-0 z-20 bg-base/95 pt-1 pb-2 -mx-0.5 px-0.5'}>
                 <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-base-500/20 border border-base-500/30">
                   {[
                     { id: 'categories', label: 'سرفصل‌ها', icon: Layers },
@@ -999,13 +1162,15 @@ export default function CurriculumChartModal({
 
               {/* محتوای تب‌ها */}
               {activeTab === 'graph' && (
-                <CurriculumGraphView
-                  graph={graph}
-                  coursesByCode={coursesByCode}
-                  allCourses={allCourses}
-                  categories={categories}
-                  onSelectCourseDetails={(c) => setSelectedCourseCode(c.code)}
-                />
+                <div className="flex-1 min-h-0 flex flex-col">
+                  <CurriculumGraphView
+                    graph={graph}
+                    coursesByCode={coursesByCode}
+                    allCourses={allCourses}
+                    categories={categories}
+                    onSelectCourseDetails={(c) => setSelectedCourseCode(c.code)}
+                  />
+                </div>
               )}
 
               {activeTab === 'categories' && (
@@ -1103,7 +1268,7 @@ export default function CurriculumChartModal({
                                       key={c.code}
                                       type="button"
                                       onClick={() => setSelectedCourseCode(c.code)}
-                                      className="p-2.5 rounded-xl bg-base/80 hover:bg-base border border-base-500/25 text-right flex flex-col gap-1 cursor-pointer transition-all"
+                                      className="p-3 rounded-xl bg-base/80 hover:bg-base border border-base-500/25 text-right flex flex-col gap-1.5 cursor-pointer transition-colors"
                                     >
                                       <div className="flex items-start justify-between gap-2">
                                         <span className="text-[11.5px] font-black text-base-content line-clamp-1">
@@ -1113,22 +1278,21 @@ export default function CurriculumChartModal({
                                           {toFaDigits(c.units)} و
                                         </span>
                                       </div>
-                                      <div className="flex items-center justify-between gap-1 text-[9.5px]">
+                                      <div className="flex items-center justify-between gap-1.5 text-[9.5px]">
                                         <span className={`px-1.5 py-0.5 rounded font-bold ${stMeta.cls}`}>
                                           {c.assumedPassed ? 'فرضی ترم بعد' : stMeta.label}
                                         </span>
-                                        <div className="flex items-center gap-1">
-                                          {c.isManualOverride && (
-                                            <span className="px-1.5 py-0.5 rounded bg-accent-soft text-accent font-bold">
-                                              دستی
-                                            </span>
-                                          )}
-                                          {c.equivInfo && (
-                                            <span className="px-1.5 py-0.5 rounded bg-primary-soft text-primary font-bold">
-                                              معادل
-                                            </span>
-                                          )}
-                                        </div>
+                                        {(c.isManualOverride || c.equivInfo || c.matchedByCatalogType) && (
+                                          <span className="text-neutral font-bold truncate">
+                                            {[
+                                              c.matchedByCatalogType ? 'تطبیق‌شده از ۱۰۷' : '',
+                                              c.isManualOverride ? 'دستی' : '',
+                                              c.equivInfo ? 'معادل' : '',
+                                            ]
+                                              .filter(Boolean)
+                                              .join(' · ')}
+                                          </span>
+                                        )}
                                       </div>
                                     </button>
                                   );
@@ -1141,11 +1305,11 @@ export default function CurriculumChartModal({
                     );
                   })}
 
-                  {/* دروس خارج از برنامه / انتخابی خارج سرفصل */}
+                  {/* دروس ثبت‌نشده در ردیف‌های ۲۸۴ */}
                   {outsideProgramCourses.length > 0 && (
                     <div className="rounded-2xl bg-base-500/15 border border-base-500/30 p-3 space-y-2">
                       <h4 className="text-[12px] font-black text-base-content">
-                        دروس انتخابی و خارج از ردیف ثابت ({toFaDigits(outsideProgramCourses.length)})
+                        دروس ثبت‌نشده در ردیف‌های ۲۸۴ ({toFaDigits(outsideProgramCourses.length)})
                       </h4>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         {outsideProgramCourses.map((c) => {
@@ -1162,9 +1326,16 @@ export default function CurriculumChartModal({
                                 <p className="text-[11px] font-bold text-base-content truncate">
                                   {toPersianCourseName(c.name)}
                                 </p>
-                                <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] font-bold ${stMeta.cls}`}>
-                                  {c.assumedPassed ? 'فرضی ترم بعد' : stMeta.label}
-                                </span>
+                                <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                                  <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${stMeta.cls}`}>
+                                    {c.assumedPassed ? 'فرضی ترم بعد' : stMeta.label}
+                                  </span>
+                                  {c.courseType && (
+                                    <span className="px-1.5 py-0.5 rounded bg-base-500/25 text-neutral text-[9px] font-bold">
+                                      {c.courseType}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                               <span className="text-[10px] text-neutral shrink-0">
                                 {toFaDigits(c.units)} واحد
@@ -1604,6 +1775,45 @@ export default function CurriculumChartModal({
                     </div>
                   </div>
 
+                  {/* انتقال دستی به سرفصل دلخواه (برای دروس خارج از لیست ۲۸۴ یا منتقل‌شده) */}
+                  {(!selectedCourse.inChart || selectedCourse.matchedCategoryOverride || selectedCourse.matchedByCatalogType) &&
+                    categories.filter((cat) => !cat.isOutside).length > 0 && (
+                      <div className="p-2.5 rounded-2xl bg-base-500/15 border border-base-500/25 space-y-2 text-[10.5px]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-base-content">انتقال دستی به سرفصل چارت</span>
+                          {selectedCourse.matchedCategoryOverride && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCourseCategoryOverride(selectedCourse.code, '');
+                                showNotice('انتقال دستی سرفصل لغو شد', 'info');
+                              }}
+                              className="text-neutral hover:text-base-content font-bold cursor-pointer"
+                            >
+                              لغو انتقال
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {categories
+                            .filter((cat) => !cat.isOutside)
+                            .map((cat) => (
+                              <button
+                                key={cat.id || cat.name}
+                                type="button"
+                                onClick={() => {
+                                  setCourseCategoryOverride(selectedCourse.code, cat.name);
+                                  showNotice(`درس به سرفصل «${cat.name}» منتقل شد ✓`, 'success');
+                                }}
+                                className="px-2.5 py-1 rounded-xl bg-base border border-base-500/30 hover:border-primary/50 text-base-content font-bold cursor-pointer"
+                              >
+                                {cat.name}
+                              </button>
+                            ))}
+                        </div>
+                      </div>
+                    )}
+
                   {/* سوابق واقعی درس */}
                   <div className="space-y-1">
                     <h5 className="text-[11.5px] font-black text-base-content">سابقه در کارنامه و ترم جاری</h5>
@@ -1958,7 +2168,10 @@ export default function CurriculumChartModal({
                 className="relative z-10 w-full max-w-[780px] rounded-t-3xl sm:rounded-3xl bg-base border border-base-500/50 p-4 pb-[env(safe-area-inset-bottom,16px)] sm:pb-4 shadow-2xl max-h-[92dvh] flex flex-col"
               >
                 <div className="flex items-center justify-between pb-2.5 border-b border-base-500/30">
-                  <h4 className="text-[13.5px] font-black text-base-content">پوستر گرافیکی چارت (۱۹۲۰×۱۰۸۰)</h4>
+                  <h4 className="text-[13.5px] font-black text-base-content">
+                    {posterPreview.layout === 'story' ? 'کارت استوری ۹:۱۶' : 'نقشه گراف کامل'} (
+                    {toFaDigits(posterPreview.width || 2400)}×{toFaDigits(posterPreview.height || 1350)})
+                  </h4>
                   <button
                     type="button"
                     onClick={() => setPosterPreview(null)}
@@ -1967,7 +2180,72 @@ export default function CurriculumChartModal({
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-                <div className="flex-1 overflow-y-auto py-3">
+
+                {/* نوار کنترل فشرده پوستر */}
+                <div className="flex flex-wrap items-center justify-between gap-2 py-2 border-b border-base-500/20 text-[10.5px] font-bold">
+                  <div className="flex items-center gap-1 p-0.5 rounded-xl bg-base-500/20">
+                    <button
+                      type="button"
+                      onClick={() => handleUpdatePosterOption({ layout: 'blueprint' })}
+                      className={`px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${
+                        posterOptions.layout === 'blueprint'
+                          ? 'bg-primary text-primary-content shadow-xs'
+                          : 'text-neutral hover:text-base-content'
+                      }`}
+                    >
+                      نقشه گراف کامل
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdatePosterOption({ layout: 'story' })}
+                      className={`px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${
+                        posterOptions.layout === 'story'
+                          ? 'bg-primary text-primary-content shadow-xs'
+                          : 'text-neutral hover:text-base-content'
+                      }`}
+                    >
+                      کارت استوری ۹:۱۶
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleUpdatePosterOption({ anonymous: !posterOptions.anonymous })}
+                      className={`px-2.5 py-1 rounded-xl border cursor-pointer transition-colors ${
+                        posterOptions.anonymous
+                          ? 'bg-accent-soft text-accent border-accent/40'
+                          : 'bg-base-500/15 text-neutral border-base-500/30 hover:text-base-content'
+                      }`}
+                    >
+                      حالت ناشناس {posterOptions.anonymous ? '✓' : ''}
+                    </button>
+
+                    {posterOptions.layout === 'blueprint' && (
+                      <button
+                        type="button"
+                        onClick={() => handleUpdatePosterOption({ highlightCritical: !posterOptions.highlightCritical })}
+                        className={`px-2.5 py-1 rounded-xl border cursor-pointer transition-colors ${
+                          posterOptions.highlightCritical
+                            ? 'bg-primary-soft text-primary border-primary/40'
+                            : 'bg-base-500/15 text-neutral border-base-500/30 hover:text-base-content'
+                        }`}
+                      >
+                        مسیر بحرانی {posterOptions.highlightCritical ? '✓' : ''}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="relative flex-1 overflow-y-auto py-3">
+                  {posterGenerating && (
+                    <div className="absolute inset-0 z-10 bg-base/60 flex items-center justify-center rounded-2xl">
+                      <span className="px-3 py-1.5 rounded-xl bg-base border border-base-500/40 text-[11px] font-bold text-primary flex items-center gap-1.5 shadow-lg">
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        <span>در حال بازطراحی پوستر...</span>
+                      </span>
+                    </div>
+                  )}
                   <img
                     src={posterPreview.url}
                     alt="پوستر چارت تحصیلی سروستان"

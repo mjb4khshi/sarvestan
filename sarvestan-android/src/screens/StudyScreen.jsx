@@ -1,4 +1,4 @@
-import { memo, useState, useEffect, useRef, useMemo } from 'react';
+import { memo, useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
@@ -674,6 +674,21 @@ function StudyScreen({ onNavigate }) {
         taskToDelete
     )
   );
+
+  const taskSegRef = useRef(null);
+  const [taskPill, setTaskPill] = useState({ left: 0, width: 0, ready: false });
+
+  useLayoutEffect(() => {
+    const seg = taskSegRef.current;
+    if (!seg || seg.offsetParent === null) return;
+    const activeBtn = seg.querySelector('[data-active="true"]');
+    if (!activeBtn) return;
+    setTaskPill({
+      left: activeBtn.offsetLeft,
+      width: activeBtn.offsetWidth,
+      ready: true,
+    });
+  }, [taskViewMode, activeTab, storeVer]);
 
   // بارگذاری مجدد داده‌ها با تغییر رویداد
   useEffect(() => {
@@ -1544,6 +1559,14 @@ function StudyScreen({ onNavigate }) {
       {/* هدر ۴ تایی تب‌های بخش مطالعه با انیمیشن روان و بدون بریدگی گوشه‌ها */}
       {!(timerRunning && focusCollapsed) && (
       <section className="sarv-seg w-full relative" dir="rtl">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-1 right-1 z-0 rounded-xl bg-primary shadow-xs transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          style={{
+            width: `calc((100% - 8px) / ${STUDY_MAIN_TABS.length})`,
+            transform: `translate3d(-${Math.max(0, STUDY_MAIN_TABS.findIndex((t) => t.id === activeTab)) * 100}%, 0, 0)`,
+          }}
+        />
         {STUDY_MAIN_TABS.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
@@ -1561,7 +1584,7 @@ function StudyScreen({ onNavigate }) {
               }}
               className={`relative flex-1 py-2 px-1 rounded-xl text-[12px] flex items-center justify-center gap-1.5 transition-colors outline-none select-none active:scale-[0.98] cursor-pointer z-10 ${
                 isActive
-                  ? 'bg-primary text-primary-content font-bold shadow-xs'
+                  ? 'text-primary-content font-bold'
                   : 'text-neutral hover:text-base-content font-medium'
               }`}
             >
@@ -1647,6 +1670,20 @@ function StudyScreen({ onNavigate }) {
             {/* انتخاب حالت تایمر */}
             {!(timerRunning && focusCollapsed) && (
             <div className="sarv-seg w-full max-w-xs mb-4 relative" dir="rtl">
+              {(() => {
+                const pomoList = Object.values(POMO_MODES);
+                const pomoIdx = Math.max(0, pomoList.findIndex((m) => m.id === pomoMode));
+                return (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-1 right-1 z-0 rounded-xl bg-primary shadow-xs transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                    style={{
+                      width: `calc((100% - 8px) / ${pomoList.length})`,
+                      transform: `translate3d(-${pomoIdx * 100}%, 0, 0)`,
+                    }}
+                  />
+                );
+              })()}
               {Object.values(POMO_MODES).map((m) => {
                 const isSelected = pomoMode === m.id;
                 return (
@@ -1656,7 +1693,7 @@ function StudyScreen({ onNavigate }) {
                     onClick={() => switchPomoMode(m.id)}
                     className={`relative flex-1 py-2 px-3 rounded-xl text-[12.5px] transition-colors select-none cursor-pointer text-center outline-none z-10 ${
                       isSelected
-                        ? 'bg-primary text-primary-content font-bold shadow-xs'
+                        ? 'text-primary-content font-bold'
                         : 'text-neutral hover:text-base-content font-medium'
                     }`}
                   >
@@ -2069,17 +2106,28 @@ function StudyScreen({ onNavigate }) {
               </div>
             </form>
 
-            {/* سوییچر نماها: روزانه · هفتگی · بر اساس درس · بی‌تاریخ · کانبان */}
-            <div className="sarv-seg w-full relative overflow-x-auto no-scrollbar" data-no-swipe dir="rtl">
+            {/* سوییچر نماها: روزانه · هفتگی · بی‌تاریخ · کانبان */}
+            <div ref={taskSegRef} className="sarv-seg w-full relative overflow-x-auto no-scrollbar" data-no-swipe dir="rtl">
+              {taskPill.ready && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1 bottom-1 left-0 z-0 rounded-xl bg-primary shadow-xs transition-[transform,width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                  style={{
+                    width: `${taskPill.width}px`,
+                    transform: `translate3d(${taskPill.left}px, 0, 0)`,
+                  }}
+                />
+              )}
               <button
                 type="button"
+                data-active={taskViewMode === 'daily' ? 'true' : 'false'}
                 onClick={() => {
                   setTaskViewMode('daily');
                   try { localStorage.setItem('sarv_task_view_mode_v1', 'daily'); } catch {}
                 }}
                 className={`relative shrink-0 whitespace-nowrap py-2 px-3 rounded-xl text-[11px] font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer outline-none select-none z-10 ${
                   taskViewMode === 'daily'
-                    ? 'bg-primary text-primary-content font-black shadow-xs'
+                    ? `${taskPill.ready ? '' : 'bg-primary shadow-xs '}text-primary-content font-black`
                     : 'text-neutral hover:text-base-content'
                 }`}
               >
@@ -2096,13 +2144,14 @@ function StudyScreen({ onNavigate }) {
 
               <button
                 type="button"
+                data-active={taskViewMode === 'weekly' ? 'true' : 'false'}
                 onClick={() => {
                   setTaskViewMode('weekly');
                   try { localStorage.setItem('sarv_task_view_mode_v1', 'weekly'); } catch {}
                 }}
                 className={`relative shrink-0 whitespace-nowrap py-2 px-3 rounded-xl text-[11px] font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer outline-none select-none z-10 ${
                   taskViewMode === 'weekly'
-                    ? 'bg-primary text-primary-content font-black shadow-xs'
+                    ? `${taskPill.ready ? '' : 'bg-primary shadow-xs '}text-primary-content font-black`
                     : 'text-neutral hover:text-base-content'
                 }`}
               >
@@ -2112,13 +2161,14 @@ function StudyScreen({ onNavigate }) {
 
               <button
                 type="button"
+                data-active={taskViewMode === 'inbox' ? 'true' : 'false'}
                 onClick={() => {
                   setTaskViewMode('inbox');
                   try { localStorage.setItem('sarv_task_view_mode_v1', 'inbox'); } catch {}
                 }}
                 className={`relative shrink-0 whitespace-nowrap py-2 px-3 rounded-xl text-[11px] font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer outline-none select-none z-10 ${
                   taskViewMode === 'inbox'
-                    ? 'bg-primary text-primary-content font-black shadow-xs'
+                    ? `${taskPill.ready ? '' : 'bg-primary shadow-xs '}text-primary-content font-black`
                     : 'text-neutral hover:text-base-content'
                 }`}
               >
@@ -2135,13 +2185,14 @@ function StudyScreen({ onNavigate }) {
 
               <button
                 type="button"
+                data-active={taskViewMode === 'kanban' ? 'true' : 'false'}
                 onClick={() => {
                   setTaskViewMode('kanban');
                   try { localStorage.setItem('sarv_task_view_mode_v1', 'kanban'); } catch {}
                 }}
                 className={`relative shrink-0 whitespace-nowrap py-2 px-3 rounded-xl text-[11px] font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer outline-none select-none z-10 ${
                   taskViewMode === 'kanban'
-                    ? 'bg-primary text-primary-content font-black shadow-xs'
+                    ? `${taskPill.ready ? '' : 'bg-primary shadow-xs '}text-primary-content font-black`
                     : 'text-neutral hover:text-base-content'
                 }`}
               >
@@ -3190,6 +3241,14 @@ function StudyScreen({ onNavigate }) {
         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-3.5">
           {/* سوییچر ۳ حالته نما: تقویم ماهانه، هیت‌مپ سالانه، تایم‌لاین با انیمیشن روان مستطیل */}
           <div className="sarv-seg w-full relative" dir="rtl">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-1 right-1 z-0 rounded-xl bg-primary shadow-xs transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              style={{
+                width: 'calc((100% - 8px) / 3)',
+                transform: `translate3d(-${(calendarSubView === 'year' ? 1 : calendarSubView === 'timeline' ? 2 : 0) * 100}%, 0, 0)`,
+              }}
+            />
             {[
               { id: 'month', label: 'تقویم ماهانه', Icon: Calendar },
               { id: 'year', label: 'هیت‌مپ سالانه', Icon: Grid },
@@ -3203,7 +3262,7 @@ function StudyScreen({ onNavigate }) {
                   onClick={() => setCalendarSubView(v.id)}
                   className={`relative flex-1 py-1.5 px-2 rounded-xl text-[11.5px] flex items-center justify-center gap-1 transition-colors outline-none select-none cursor-pointer z-10 ${
                     isSelected
-                      ? 'bg-primary text-primary-content font-bold shadow-xs'
+                      ? 'text-primary-content font-bold'
                       : 'text-neutral hover:text-base-content font-medium'
                   }`}
                 >
@@ -3417,7 +3476,7 @@ function StudyScreen({ onNavigate }) {
                               ? 'bg-primary text-primary-content font-black shadow-sm ring-2 ring-primary/40'
                               : hasExam
                               ? `${isExamHex ? '' : `${examToneMeta.bg} ${examToneMeta.border}`} text-base-content font-black border`
-                              : special.isStudentDay || special.isBirthday
+                              : special.isStudentDay || (isToday && special.isBirthday)
                               ? 'bg-accent-soft/40 hover:bg-accent-soft/60 text-accent font-black border border-accent/40'
                               : isToday
                               ? 'bg-primary-soft text-primary font-bold border border-primary/40'
@@ -3427,15 +3486,16 @@ function StudyScreen({ onNavigate }) {
                               ? 'bg-base-500/25 hover:bg-base-500/40 text-base-content font-bold'
                               : 'bg-base-500/10 hover:bg-base-500/20 text-neutral'
                           }`}
-                          title={
-                            hasExam
+                          title={(() => {
+                            const visibleEvents = special.specialEvents.filter((ev) => ev.type !== 'birthday' || isToday);
+                            return hasExam
                               ? `امتحان: ${dayExams.map((e) => e.course).join('، ')}`
-                              : special.specialEvents.length > 0
-                              ? special.specialEvents.map((ev) => ev.title).join(' · ')
+                              : visibleEvents.length > 0
+                              ? visibleEvents.map((ev) => ev.title).join(' · ')
                               : special.isHoliday
                               ? 'تعطیل'
-                              : undefined
-                          }
+                              : undefined;
+                          })()}
                         >
                           <div className="w-full flex items-center justify-between px-1">
                             {hasExam ? (
@@ -3464,9 +3524,9 @@ function StudyScreen({ onNavigate }) {
                                   );
                                 })}
                               </div>
-                            ) : special.isBirthday || special.isStudentDay ? (
+                            ) : (isToday && special.isBirthday) || special.isStudentDay ? (
                               <span className="text-[10px] leading-none shrink-0">
-                                {special.isBirthday ? '🎂' : '🎓'}
+                                {isToday && special.isBirthday ? '🎂' : '🎓'}
                               </span>
                             ) : (
                               <span className="w-2" />
@@ -3873,7 +3933,9 @@ function StudyScreen({ onNavigate }) {
 
             {(() => {
               const selSpecial = getCalendarSpecialDay(selectedDayDateObj);
-              if (!selSpecial.isHoliday && selSpecial.specialEvents.length === 0) return null;
+              const selIsToday = selectedDayDateObj.toDateString() === new Date().toDateString();
+              const visibleEvents = selSpecial.specialEvents.filter((ev) => ev.type !== 'birthday' || selIsToday);
+              if (!selSpecial.isHoliday && visibleEvents.length === 0) return null;
               return (
                 <div className="flex flex-wrap items-center gap-1.5">
                   {selSpecial.isHoliday && (
@@ -3881,7 +3943,7 @@ function StudyScreen({ onNavigate }) {
                       تعطیل
                     </span>
                   )}
-                  {selSpecial.specialEvents.map((ev) => (
+                  {visibleEvents.map((ev) => (
                     <span
                       key={ev.type}
                       className="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-accent-soft text-accent border border-accent/25"

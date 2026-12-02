@@ -25,6 +25,8 @@ const STORAGE_KEYS = {
   curriculum_stats: 'sarvestan_live_curriculum_stats',
   curriculumReport: 'sarvestan_live_curriculum_report',
   curriculum_report: 'sarvestan_live_curriculum_report',
+  prereqGraph: 'sarvestan_live_prereq_graph',
+  prereq_graph: 'sarvestan_live_prereq_graph',
   report107Index: 'sarvestan_live_report107_index',
   report107_index: 'sarvestan_live_report107_index',
   curriculumOverrides: 'sarvestan_curriculum_overrides',
@@ -58,15 +60,20 @@ function isMeaningfulIdentity(field, v) {
   if (!s || s === 'ـ' || IDENTITY_PLACEHOLDERS.includes(s)) return false;
   if (field === 'studentId') return /^[0-9]{7,10}$/.test(s);
   if (field === 'fullName') return s.length >= 3;
+  if (field === 'birthDate') return Boolean(s);
   if (field === 'totalUnitsPassed') return Number(s) > 0;
   if (field === 'gpa') return Number(s.replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))) > 0;
   // متن‌های عددیِ خالص (مثل L1=16 که تعداد واحد است) مشخصات نیستند
   if (/^[0-9۰-۹]+(?:[.,][0-9۰-۹]+)?$/.test(s)) return false;
   return true;
 }
-const IDENTITY_FIELDS = ['fullName', 'studentName', 'studentId', 'faculty', 'major', 'degree', 'standing', 'term', 'photo', 'gpa', 'totalUnitsPassed'];
+const IDENTITY_FIELDS = ['fullName', 'firstName', 'studentName', 'studentId', 'faculty', 'major', 'degree', 'standing', 'term', 'photo', 'gpa', 'totalUnitsPassed', 'birthDate'];
 function mergeStickyProfile(prev, incoming, markLoggedIn = false) {
   const out = { ...(prev || {}) };
+  if (prev?.studentId && incoming?.studentId && String(prev.studentId) !== String(incoming.studentId)) {
+    delete out.birthDate;
+    delete out.firstName;
+  }
   for (const f of IDENTITY_FIELDS) {
     if (!incoming || !Object.prototype.hasOwnProperty.call(incoming, f)) continue;
     const cur = out[f];
@@ -450,6 +457,12 @@ export function initExtensionBridge() {
             const mergedJson = JSON.stringify(merged);
             if (mergedJson === prevRaw) return; // بی‌تغییر — بدون ریرندر
             localStorage.setItem(STORAGE_KEYS.profile, mergedJson);
+            if (merged.birthDate && merged.birthDate !== prev?.birthDate) {
+              window.dispatchEvent(new CustomEvent('sarvBirthdayUpdated'));
+              import('./classAlarms.js')
+                .then((m) => m.scheduleSpecialDayReminders?.())
+                .catch(() => {});
+            }
             applyManualSession({
               studentId: merged.studentId,
               fullName: merged.fullName || merged.studentName,

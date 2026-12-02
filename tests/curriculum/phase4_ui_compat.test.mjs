@@ -343,8 +343,9 @@ test('Bug 2 & 4 regression: outsideProgramCourses excludes phantom 107 equivs an
 
   const state = buildCurriculumState(courses, {}, null, curriculumReport, { report107Index });
   assert.deepEqual(state.outsideProgramCourses.map((c) => c.code), ['4210115']);
-  assert.equal(state.passedCredits, 2);
+  assert.equal(state.inProgramPassedCredits, 2);
   assert.equal(state.outsidePassedCredits, 3);
+  assert.equal(state.passedCredits, 5);
   assert.equal(state.totalTranscriptPassedCredits, 5);
   assert.equal(state.meta.passedUnits, 2);
   assert.equal(state.meta.outsidePassedUnits, 3);
@@ -506,8 +507,10 @@ test('Phase 1.1 regression: cat.isOutside does not consume outsidePassedUnits, a
   ];
 
   const currentState = buildCurriculumState(courses, {}, null, curriculumReport, { mode: 'current' });
-  assert.equal(currentState.passedCredits, 28);
+  assert.equal(currentState.inProgramPassedCredits, 28);
   assert.equal(currentState.outsidePassedCredits, 3);
+  assert.equal(currentState.passedCredits, currentState.inProgramPassedCredits + currentState.outsidePassedCredits);
+  assert.equal(currentState.passedCredits, 31);
   assert.equal(currentState.totalTranscriptPassedCredits, 31);
   assert.equal(currentState.enrolledCredits, 16);
   assert.equal(currentState.meta.inProgramEnrolledUnits, 8);
@@ -517,6 +520,78 @@ test('Phase 1.1 regression: cat.isOutside does not consume outsidePassedUnits, a
   assert.equal(whatIfState.assumedInProgramUnits, 8);
   assert.equal(whatIfState.assumedOutsideUnits, 8);
   assert.equal(whatIfState.meta.assumedPassedUnits, 16);
-  assert.equal(whatIfState.passedCredits, 36);
+  assert.equal(whatIfState.inProgramPassedCredits, 36);
   assert.equal(whatIfState.outsidePassedCredits, 11);
+  assert.equal(whatIfState.passedCredits, 47);
+  assert.equal(whatIfState.passedCredits - currentState.passedCredits, currentState.enrolledCredits);
+  assert.equal(whatIfState.remainingCredits, currentState.remainingCredits);
+});
+
+test('Section 4 regression: missing-284 course 6660255 (courseType=پایه, 3u) matches دروس پایه (minUnits=21, fixed=18u) and remainingCredits stays invariant in What-If', async () => {
+  const { storage } = makeMemStorage();
+  globalThis.localStorage = storage;
+
+  const { buildCurriculumState } = await import('../../src/services/curriculumEngine.js');
+
+  const curriculumReport = {
+    schemaVersion: 2,
+    programSignature: {
+      raw: '3_0_666056_4041_4041',
+      level: '3',
+      shift: '0',
+      programCode: '666056',
+      deptCode: '666',
+      facultyCode: '66',
+      entryTerm: 4041,
+      applyTerm: 4041,
+    },
+    categories: [
+      {
+        title: 'دروس پایه',
+        minCourses: 6, maxCourses: 7, passedCourses: 5,
+        minUnits: 21, maxUnits: 21, passedUnits: 18,
+        isOutside: false, isElectivePoolOnly: false,
+        courses: [
+          { code: '6660001', name: 'ریاضی ۱', units: 18, isPassed: true, status: 'قبول', termId: '4041' },
+        ],
+      },
+    ],
+  };
+
+  const report107Index = {
+    schemaVersion: 1,
+    universityId: 'kntu',
+    faculties: {
+      66: {
+        fetchedAt: Date.now(),
+        courses: {
+          6660001: { code: '6660001', name: 'ریاضی ۱', units: 18, courseType: 'پایه', rules: [] },
+          6660255: { code: '6660255', name: 'نظریه احتمال و کاربردها', units: 3, courseType: 'پایه', rules: [] },
+        },
+      },
+    },
+  };
+
+  const courses = [
+    { code: '6660001', name: 'ریاضی ۱', units: 18, grade: 17, passed: true, termId: '4041' },
+    { code: '6660255', name: 'نظریه احتمال و کاربردها', units: 3, regStatus: 'registered', termId: '4051' },
+    { code: '9910099', name: 'درس خارج از برنامه', units: 4, regStatus: 'registered', termId: '4051' },
+  ];
+
+  const currentState = buildCurriculumState(courses, {}, null, curriculumReport, { report107Index, mode: 'current' });
+  const baseCat = currentState.categories.find((c) => c.name === 'دروس پایه');
+  assert.ok(baseCat.courses.some((c) => c.code === '6660255' && c.matchedByCatalogType && c.inChart));
+  assert.ok(!currentState.outsideProgramCourses.some((c) => c.code === '6660255'));
+  assert.equal(currentState.inProgramEnrolledCredits, 3);
+  assert.equal(currentState.outsideEnrolledCredits, 4);
+  assert.equal(currentState.enrolledCredits, 7);
+  assert.equal(currentState.remainingCredits, 0);
+
+  const whatIfState = buildCurriculumState(courses, {}, null, curriculumReport, { report107Index, mode: 'whatIfNextTerm' });
+  assert.equal(whatIfState.inProgramPassedCredits, 21);
+  assert.equal(whatIfState.outsidePassedCredits, 4);
+  assert.equal(whatIfState.passedCredits, 25);
+  assert.equal(whatIfState.passedCredits - currentState.passedCredits, currentState.enrolledCredits);
+  assert.equal(whatIfState.inProgramEnrolledCredits, 0);
+  assert.equal(whatIfState.remainingCredits, currentState.remainingCredits);
 });

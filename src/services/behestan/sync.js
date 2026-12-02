@@ -7,11 +7,13 @@ import {
   canSync,
   fetchStudentTotals,
   fetchPersonal,
+  fetchPersonalDetails,
   fetchWorkflows,
   fetchCurriculumStats,
   fetchViewReport,
   fetchRegistration88,
   fetchReport107ByFaculty,
+  UNIVERSITY_CURRICULUM_REPORTS,
 } from './client';
 import {
   markSyncStatus,
@@ -381,27 +383,53 @@ export async function runFullSync({ force = false } = {}) {
       results.errors.push(`F6524: ${e?.message || e}`);
     }
 
-    // گزارش ۲۸۴ با دور زدن خودکار کش قدیمی (نسخه ۱ یا بدون programSignature/L4) و TTL شش‌ساعته
-    const snapBefore284 = getSnapshot();
-    const prev284 = snapBefore284?.curriculumReport;
-    const needs284 =
+    // گزارش چارت اختصاصی دانشگاه (284 برای خواجه‌نصیر/امیرکبیر، 272 برای بهشتی، 1272 برای تهران)
+    const uniId = getSelectedUniversity();
+    const uniChartCfg = UNIVERSITY_CURRICULUM_REPORTS[uniId] || UNIVERSITY_CURRICULUM_REPORTS.kntu;
+    const snapBeforeChart = getSnapshot();
+    const prevChart = snapBeforeChart?.curriculumReport;
+    const needsChart =
       force ||
-      !prev284 ||
-      prev284.schemaVersion !== 2 ||
-      !prev284.programSignature ||
-      Date.now() - (Number(prev284.fetchedAt) || 0) > 6 * 60 * 60 * 1000 ||
+      !prevChart ||
+      prevChart.schemaVersion !== 2 ||
+      (prevChart.sourceReport && prevChart.sourceReport !== uniChartCfg.curriculumForm) ||
+      (uniChartCfg.curriculumForm === '284' && !prevChart.programSignature) ||
+      Date.now() - (Number(prevChart.fetchedAt) || 0) > 6 * 60 * 60 * 1000 ||
       results.courses > 0;
 
-    let latest284 = prev284;
-    if (needs284) {
+    let latestChart = prevChart;
+    if (needsChart) {
       try {
-        const r284 = await fetchViewReport('284', null);
-        if (r284?.report) {
-          latest284 = r284.report;
+        const rChart = await fetchViewReport(uniChartCfg.curriculumForm, null, {
+          customBmv: uniChartCfg.curriculumBmv,
+        });
+        if (rChart?.report) {
+          latestChart = rChart.report;
           results.curriculum = true;
         }
       } catch (e) {
-        results.errors.push(`284: ${e?.message || e}`);
+        results.errors.push(`${uniChartCfg.curriculumForm}: ${e?.message || e}`);
+      }
+    }
+
+    if (uniChartCfg.prereqForm) {
+      const prevPrereq = snapBeforeChart?.prereqGraph;
+      const needsPrereq =
+        force ||
+        !prevPrereq ||
+        prevPrereq.sourceReport !== uniChartCfg.prereqForm ||
+        Date.now() - (Number(prevPrereq.fetchedAt) || 0) > 6 * 60 * 60 * 1000;
+      if (needsPrereq) {
+        try {
+          const rPrereq = await fetchViewReport(uniChartCfg.prereqForm, null, {
+            customBmv: uniChartCfg.prereqBmv,
+          });
+          if (rPrereq?.graph) {
+            results.curriculum = true;
+          }
+        } catch (e) {
+          results.errors.push(`${uniChartCfg.prereqForm}: ${e?.message || e}`);
+        }
       }
     }
 
@@ -412,33 +440,45 @@ export async function runFullSync({ force = false } = {}) {
       results.errors.push(`F1814: ${e?.message || e}`);
     }
 
-    // واکشی هدفمند گزارش ۱۰۷ فقط برای دانشکده‌های غایب یا منقضی (بدون دانلود کل دانشگاه)
-    try {
-      const snapNow = getSnapshot() || {};
-      const requiredFaculties = extractRequiredFacultyCodes({
-        curriculumReport: latest284 || snapNow.curriculumReport,
-        courses: snapNow.courses || [],
-        reg77: snapNow.reg77 || null,
-        schedule: snapNow.schedule || null,
-        profile: snapNow.profile || {},
-      });
-      const staleFaculties = getStaleOrMissingFaculties107(requiredFaculties, {
-        universityId: getSelectedUniversity(),
-        force,
-      });
-      for (const fc of staleFaculties) {
-        const r107 = await fetchReport107ByFaculty(fc);
-        if (r107?.error) {
-          if (isSessionError(r107.error)) break;
-          console.warn('[sync] report 107 skipped for faculty', fc, r107.error);
-        } else {
-          results.curriculum = true;
-          updatePart({ qrResolvedRules: null });
+    // واکشی هدفمند گزارش ۱۰۷ فقط برای دانشگاه‌های بدون گزارش برنامه پیشنهادی زنده (مثل خواجه‌نصیر/امیرکبیر)
+    if (!uniChartCfg.prereqForm) {
+      try {
+        const snapNow = getSnapshot() || {};
+        const requiredFaculties = extractRequiredFacultyCodes({
+          curriculumReport: latestChart || snapNow.curriculumReport,
+          courses: snapNow.courses || [],
+          reg77: snapNow.reg77 || null,
+          schedule: snapNow.schedule || null,
+          profile: snapNow.profile || {},
+        });
+        const staleFaculties = getStaleOrMissingFaculties107(requiredFaculties, {
+          universityId: uniId,
+          force,
+        });
+        for (const fc of staleFaculties) {
+          const r107 = await fetchReport107ByFaculty(fc);
+          if (r107?.error) {
+            if (isSessionError(r107.error)) break;
+            console.warn('[sync] report 107 skipped for faculty', fc, r107.error);
+          } else {
+            results.curriculum = true;
+            updatePart({ qrResolvedRules: null });
+          }
+          await delay(150);
         }
-        await delay(150);
+      } catch (e) {
+        console.warn('[sync] report 107 warning:', e?.message || e);
       }
-    } catch (e) {
-      console.warn('[sync] report 107 warning:', e?.message || e);
+    }
+
+    // استخراج بی‌صدای تاریخ تولد و نام کوچک (فرم ۱۱۱۲۱) — فقط اگر هنوز ذخیره نشده باشد
+    try {
+      const curProfile = getSnapshot()?.profile || {};
+      if (!curProfile.birthDate || !curProfile.firstName) {
+        await fetchPersonalDetails();
+      }
+    } catch {
+      // بی‌صدا — در دانشگاه‌های غیرپشتیبان یا خطا هیچ پیامی نشان داده نشود
     }
 
     const anyData = results.courses || results.schedule || results.finance || results.profile;

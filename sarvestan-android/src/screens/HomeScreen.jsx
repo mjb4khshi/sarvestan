@@ -191,7 +191,7 @@ function HomeScreen({ onNavigate }) {
                   <div className="flex-1 min-w-0 text-right flex flex-col justify-between py-0.5">
                     <div>
                       {displayName ? (
-                        <h2 className="text-[17px] font-black text-base-content leading-snug truncate">
+                        <h2 data-no-purify className="text-[17px] font-black text-base-content leading-snug truncate">
                           {displayName}
                         </h2>
                       ) : syncing ? (
@@ -231,7 +231,7 @@ function HomeScreen({ onNavigate }) {
                       )}
                       {STUDENT.studentId ? (
                         <p className="text-[11.5px] font-medium mt-0.5 truncate">
-                          <span className="font-mono text-base-content font-bold sarv-privacy">{toFaDigits(STUDENT.studentId)}</span>
+                          <span data-no-purify className="font-mono text-base-content font-bold sarv-privacy">{toFaDigits(STUDENT.studentId)}</span>
                         </p>
                       ) : null}
                       {STUDENT.major ? (
@@ -293,7 +293,7 @@ function HomeScreen({ onNavigate }) {
                   </div>
 
                   {displayName ? (
-                    <h2 className="text-[19px] font-black text-base-content mt-3 leading-tight">
+                    <h2 data-no-purify className="text-[19px] font-black text-base-content mt-3 leading-tight">
                       {displayName}
                     </h2>
                   ) : syncing ? (
@@ -320,7 +320,7 @@ function HomeScreen({ onNavigate }) {
                   )}
                   {STUDENT.studentId ? (
                     <p className="text-[12px] font-medium mt-0.5">
-                      <span className="font-mono text-base-content font-bold">{STUDENT.studentId}</span>
+                      <span data-no-purify className="font-mono text-base-content font-bold">{STUDENT.studentId}</span>
                     </p>
                   ) : null}
                   {STUDENT.major ? (

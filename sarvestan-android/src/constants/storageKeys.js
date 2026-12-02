@@ -16,6 +16,7 @@ export const LIVE_DATA_KEYS = [
   'sarvestan_live_workflows',
   'sarvestan_live_curriculum_stats',
   'sarvestan_live_curriculum_report',
+  'sarvestan_live_prereq_graph',
   REPORT_107_INDEX_KEY,
   'sarvestan_live_announcements',
   'sarvestan_live_reg77',
@@ -60,6 +61,7 @@ export const USER_PREF_KEYS = [
   'sarvestan_finance_currency',
   'sarvestan_privacy_mode',
   'sarvestan_user_birthday',
+  'sarvestan_pure_persian_mode',
 ];
 
 /**

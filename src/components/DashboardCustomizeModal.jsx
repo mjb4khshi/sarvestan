@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   SlidersHorizontal,
   X,
@@ -40,6 +41,7 @@ const ICON_MAP = {
 };
 
 export default function DashboardCustomizeModal({ isOpen, onClose }) {
+  useBodyScrollLock(Boolean(isOpen));
   const [widgets, setWidgets] = useState([]);
 
   useEffect(() => {

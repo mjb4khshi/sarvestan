@@ -988,6 +988,38 @@ export function evaluateCurriculum({
       return ev || { ...c, code };
     });
 
+    const attachCourseToCategory = (ev, { byCatalogType = false, byCategoryOverride = false } = {}) => {
+      const creditKey =
+        ev.status === ELIGIBILITY_STATUS.PASSED
+          ? (ev.matchedPassedCode || ev.code)
+          : (effectiveHistoryByCode.has(ev.code)
+              ? ev.code
+              : ev.equivalents.find((e) => effectiveHistoryByCode.get(e)?.isEnrolled) || ev.code);
+      if (consumedTranscriptCodes.has(creditKey)) return false;
+      consumedTranscriptCodes.add(creditKey);
+      if (!cat.isOutside) consumedChartTranscriptCodes.add(creditKey);
+      ev.inChart = true;
+      ev.isOutside = false;
+      if (byCatalogType) ev.matchedByCatalogType = true;
+      if (byCategoryOverride) ev.matchedCategoryOverride = true;
+      evaluatedCourses.push(ev);
+      if (ev.status === ELIGIBILITY_STATUS.PASSED) {
+        calcPassedCourses++;
+        calcPassedUnits += ev.units || 0;
+        if (ev.assumedPassed) calcAssumedPassedUnits += ev.units || 0;
+        if (!eligibilityBuckets.passed.some((x) => x.code === ev.code)) {
+          eligibilityBuckets.passed.push(ev);
+        }
+      } else {
+        calcEnrolledCourses++;
+        calcEnrolledUnits += ev.units || 0;
+        if (!eligibilityBuckets.enrolled.some((x) => x.code === ev.code)) {
+          eligibilityBuckets.enrolled.push(ev);
+        }
+      }
+      return true;
+    };
+
     // اتصال دروس اختیاری پاس‌شده یا در حال اخذ دانشکده دانشجو به سرفصل خالی اختیاری
     if (cat.isElectivePoolOnly) {
       const takenElectives = [...evaluatedMap.values()]
@@ -1000,31 +1032,59 @@ export function evaluateCurriculum({
         .sort((a, b) => a.code.localeCompare(b.code));
 
       for (const ev of takenElectives) {
-        const creditKey =
-          ev.status === ELIGIBILITY_STATUS.PASSED
-            ? (ev.matchedPassedCode || ev.code)
-            : (effectiveHistoryByCode.has(ev.code)
-                ? ev.code
-                : ev.equivalents.find((e) => effectiveHistoryByCode.get(e)?.isEnrolled) || ev.code);
-        if (consumedTranscriptCodes.has(creditKey)) continue;
-        consumedTranscriptCodes.add(creditKey);
-        if (!cat.isOutside) consumedChartTranscriptCodes.add(creditKey);
-        ev.inChart = true;
-        ev.isOutside = false;
-        evaluatedCourses.push(ev);
-        if (ev.status === ELIGIBILITY_STATUS.PASSED) {
-          calcPassedCourses++;
-          calcPassedUnits += ev.units || 0;
-          if (ev.assumedPassed) calcAssumedPassedUnits += ev.units || 0;
-          if (!eligibilityBuckets.passed.some((x) => x.code === ev.code)) {
-            eligibilityBuckets.passed.push(ev);
+        attachCourseToCategory(ev);
+      }
+    }
+
+    // انتقال دستی درس به سرفصل دلخواه کاربر (categoryOverrides)
+    const catOverrides =
+      curriculumOverrides?.categoryOverrides && typeof curriculumOverrides.categoryOverrides === 'object'
+        ? curriculumOverrides.categoryOverrides
+        : {};
+    if (!cat.isOutside && Object.keys(catOverrides).length > 0) {
+      const manualMoved = [...evaluatedMap.values()]
+        .filter((ev) => {
+          if (ev.inChart || blueprintOutsideSet.has(ev.code)) return false;
+          if (ev.status !== ELIGIBILITY_STATUS.PASSED && ev.status !== ELIGIBILITY_STATUS.ENROLLED) return false;
+          return catOverrides[ev.code] === cat.name;
+        })
+        .sort((a, b) => a.code.localeCompare(b.code));
+      for (const ev of manualMoved) {
+        attachCourseToCategory(ev, { byCategoryOverride: true });
+      }
+    }
+
+    // تطبیق پویا برای دروس جاافتاده از ردیف‌های ۲۸۴ وقتی مجموع ردیف‌های ثابت سرفصل < minUnits باشد
+    const fixedRowsUnits = (cat.courses || []).reduce((s, c) => s + (Number(c.units) || 0), 0);
+    const catMinUnits = Number(cat.minUnits) || 0;
+    const normType = (s) => String(s || '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').trim();
+    const normCatName = normType(cat.name);
+    if (!cat.isOutside && !cat.isElectivePoolOnly && catMinUnits > fixedRowsUnits && normCatName) {
+      let dynamicAddedUnits = 0;
+      const missingBudget = catMinUnits - fixedRowsUnits;
+      const candidates = [...evaluatedMap.values()]
+        .filter((ev) => {
+          if (ev.inChart || blueprintOutsideSet.has(ev.code) || catOverrides[ev.code]) return false;
+          if (ev.status !== ELIGIBILITY_STATUS.PASSED && ev.status !== ELIGIBILITY_STATUS.ENROLLED) return false;
+          const inDirectStudentRecord =
+            effectiveHistoryByCode.has(ev.code) ||
+            overrideKeySet.has(ev.code) ||
+            ev.isCustomManualCourse;
+          if (!inDirectStudentRecord) return false;
+          const evType = normType(ev.courseType);
+          if (!evType || !normCatName.includes(evType)) return false;
+          const isGeneral = evType.includes('عمومی');
+          if (!isGeneral && studentFaculty && studentFaculty !== '00' && ev.code.slice(0, 2) !== studentFaculty) {
+            return false;
           }
-        } else {
-          calcEnrolledCourses++;
-          calcEnrolledUnits += ev.units || 0;
-          if (!eligibilityBuckets.enrolled.some((x) => x.code === ev.code)) {
-            eligibilityBuckets.enrolled.push(ev);
-          }
+          return true;
+        })
+        .sort((a, b) => a.code.localeCompare(b.code));
+
+      for (const ev of candidates) {
+        if (dynamicAddedUnits >= missingBudget) break;
+        if (attachCourseToCategory(ev, { byCatalogType: true })) {
+          dynamicAddedUnits += ev.units || 0;
         }
       }
     }
@@ -1166,7 +1226,10 @@ export function evaluateCurriculum({
       assumedInProgramUnits,
       assumedOutsideUnits,
       hasManualOverrides:
-        hasAnyOverride || normalizedCustomCourses.length > 0 || pinnedElectives.length > 0,
+        hasAnyOverride ||
+        normalizedCustomCourses.length > 0 ||
+        pinnedElectives.length > 0 ||
+        Object.keys(curriculumOverrides?.categoryOverrides || {}).length > 0,
       coverageStatus: {
         hasBlueprint284: blueprint?.sourceType === 'blueprint_284',
         catalogMode: catalog?.mode || 'none',

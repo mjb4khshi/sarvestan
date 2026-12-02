@@ -336,11 +336,13 @@ ${hidePrivacyInfo ? '- هویت: دانشجو (نام و شماره دانشجو
         snap?.curriculumReport,
         {
           report107Index: snap?.report107Index,
+          prereqGraph: snap?.prereqGraph,
           qrResolvedRules: snap?.qrResolvedRules,
           reg77: snap?.reg77,
           schedule: snap?.schedule,
           curriculumOverrides: snap?.curriculumOverrides,
         },
+        snap?.prereqGraph,
       );
       if (openTasks.length > 0 || curState?.totalCredits > 0) {
         p += `\n---\n\n### ۶. وضعیت تکالیف پلنر و پیشرفت چارت\n`;

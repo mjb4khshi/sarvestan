@@ -60,6 +60,7 @@ export function resolveTotalDegreeCredits(
 export const CATEGORY_COLORS = {
   پایه: 'primary',
   'دروس پایه': 'primary',
+  'اصلی/پایه': 'primary',
   اصلی: 'accent',
   'دروس اصلی': 'accent',
   تخصصی: 'accent',
@@ -68,11 +69,15 @@ export const CATEGORY_COLORS = {
   'دروس اصلی و تخصصی الزامی': 'accent',
   عمومی: 'info',
   'دروس عمومی': 'info',
+  'دروس عمومی مشترک': 'info',
+  سرویس: 'info',
   مهارتی: 'warning',
   'دروس مهارتی': 'warning',
   'دروس مهارتی و اشتغال‌پذیری': 'warning',
+  'کارگاه آموزشی': 'warning',
   'تخصصی انتخابی': 'secondary',
   'دروس تخصصی انتخابی': 'secondary',
+  'تخصصی اختیاری': 'secondary',
   اختیاری: 'secondary',
   'دروس اختیاری': 'secondary',
   سایر: 'neutral',
@@ -151,6 +156,7 @@ const createDefaultOverrides = () => ({
   statusOverrides: {},
   customCourses: [],
   pinnedElectiveCodes: [],
+  categoryOverrides: {},
 });
 
 export function getCurriculumOverrides() {
@@ -160,6 +166,7 @@ export function getCurriculumOverrides() {
     statusOverrides: raw.statusOverrides && typeof raw.statusOverrides === 'object' ? { ...raw.statusOverrides } : {},
     customCourses: Array.isArray(raw.customCourses) ? [...raw.customCourses] : [],
     pinnedElectiveCodes: Array.isArray(raw.pinnedElectiveCodes) ? [...raw.pinnedElectiveCodes] : [],
+    categoryOverrides: raw.categoryOverrides && typeof raw.categoryOverrides === 'object' ? { ...raw.categoryOverrides } : {},
   };
 }
 
@@ -170,6 +177,7 @@ export function saveCurriculumOverrides(overrides) {
       statusOverrides: overrides?.statusOverrides || {},
       customCourses: Array.isArray(overrides?.customCourses) ? overrides.customCourses : [],
       pinnedElectiveCodes: Array.isArray(overrides?.pinnedElectiveCodes) ? overrides.pinnedElectiveCodes : [],
+      categoryOverrides: overrides?.categoryOverrides || {},
       updatedAt: Date.now(),
     };
     localStorage.setItem(CURRICULUM_OVERRIDES_STORAGE_KEY, JSON.stringify(clean));
@@ -236,6 +244,22 @@ export function togglePinnedElective(courseCode) {
   saveCurriculumOverrides(cur);
 }
 
+export function setCourseCategoryOverride(courseCode, categoryName) {
+  const key = extractDigitsCode(courseCode) || String(courseCode || '').trim();
+  if (!key) return;
+  const cur = getCurriculumOverrides();
+  if (!cur.categoryOverrides || typeof cur.categoryOverrides !== 'object') {
+    cur.categoryOverrides = {};
+  }
+  const cat = String(categoryName || '').trim();
+  if (cat) {
+    cur.categoryOverrides[key] = cat;
+  } else {
+    delete cur.categoryOverrides[key];
+  }
+  saveCurriculumOverrides(cur);
+}
+
 export function resetAllCurriculumOverrides() {
   saveCurriculumOverrides(createDefaultOverrides());
 }
@@ -259,6 +283,22 @@ function adaptManualEquivObject(rawManual) {
   return [];
 }
 
+export function resolveLivePrereq(code, name = '', livePrereqGraph = null) {
+  const graph = livePrereqGraph || (typeof window !== 'undefined' ? getSnapshot()?.prereqGraph : null);
+  if (!graph?.byCode) return null;
+  const normCode = extractDigitsCode(code);
+  if (normCode && graph.byCode[normCode]) return graph.byCode[normCode];
+  const normTitle = normCanonicalText(name);
+  if (normTitle && graph.byName) {
+    for (const [k, mappedCode] of Object.entries(graph.byName)) {
+      if (normCanonicalText(k) === normTitle && graph.byCode[mappedCode]) {
+        return graph.byCode[mappedCode];
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * تبدیل خروجی Canonical به ساختار سازگار با مصرف‌کنندگان قدیمی و جدید UI
  */
@@ -268,6 +308,7 @@ export function buildCurriculumState(
   curriculumStats = null,
   curriculumReport = null,
   extraOptions = null,
+  livePrereqGraph = null,
 ) {
   const snap = typeof window !== 'undefined' ? (getSnapshot() || {}) : {};
   const isLegacyManualOverride =
@@ -275,6 +316,7 @@ export function buildCurriculumState(
     typeof extraOptions === 'object' &&
     !('report107Index' in extraOptions) &&
     !('qrResolvedRules' in extraOptions) &&
+    !('prereqGraph' in extraOptions) &&
     !('mode' in extraOptions) &&
     !('curriculumOverrides' in extraOptions) &&
     !('manualEquivalences' in extraOptions);
@@ -285,6 +327,10 @@ export function buildCurriculumState(
     : (opts.manualEquivalences ?? getManualEquivalences());
   const curriculumOverrides =
     opts.curriculumOverrides !== undefined ? opts.curriculumOverrides : (snap.curriculumOverrides ?? getCurriculumOverrides());
+  const resolvedPrereqGraph =
+    livePrereqGraph !== undefined && livePrereqGraph !== null
+      ? livePrereqGraph
+      : (opts.prereqGraph !== undefined ? opts.prereqGraph : snap.prereqGraph);
 
   const uniId = opts.universityId || profile?.university || getSelectedUniversity() || 'kntu';
 
@@ -300,6 +346,7 @@ export function buildCurriculumState(
       : adaptBehestan2ToCanonical({
           curriculumReport,
           report107Index: opts.report107Index !== undefined ? opts.report107Index : snap.report107Index,
+          prereqGraph: resolvedPrereqGraph,
           qrResolvedRules: opts.qrResolvedRules !== undefined ? opts.qrResolvedRules : snap.qrResolvedRules,
           courses: userCourses,
           reg77: opts.reg77 !== undefined ? opts.reg77 : snap.reg77,
@@ -459,12 +506,18 @@ export function buildCurriculumState(
       termTaken: c.termId || '',
     }));
 
-  const passedCredits = evalResult.meta.passedUnits || 0;
+  const inProgramPassedCredits = evalResult.meta.passedUnits || 0;
   const outsidePassedCredits = evalResult.meta.outsidePassedUnits || 0;
-  const totalTranscriptPassedCredits = evalResult.meta.totalTranscriptPassedUnits || passedCredits + outsidePassedCredits;
+  const totalTranscriptPassedCredits =
+    evalResult.meta.totalTranscriptPassedUnits ?? inProgramPassedCredits + outsidePassedCredits;
+  const passedCredits = totalTranscriptPassedCredits;
   const enrolledCredits = evalResult.meta.enrolledUnits || 0;
-  const assumedInProgramUnits = evalResult.meta.assumedInProgramUnits ?? evalResult.meta.assumedPassedUnits ?? 0;
+  const inProgramEnrolledCredits = evalResult.meta.inProgramEnrolledUnits ?? 0;
+  const outsideEnrolledCredits = evalResult.meta.outsideEnrolledUnits ?? 0;
+  const assumedInProgramUnits = evalResult.meta.assumedInProgramUnits ?? 0;
   const assumedOutsideUnits = evalResult.meta.assumedOutsideUnits || 0;
+  const assumedPassedUnits =
+    evalResult.meta.assumedPassedUnits ?? assumedInProgramUnits + assumedOutsideUnits;
   const totalCredits = resolveTotalDegreeCredits(
     profile,
     curriculumStats,
@@ -493,10 +546,14 @@ export function buildCurriculumState(
     studentId: profile?.studentId || curriculumReport?.studentId || '',
     gpa: profile?.gpa ?? curriculumReport?.gpa ?? null,
     totalCredits,
+    inProgramPassedCredits,
     passedCredits,
     outsidePassedCredits,
     totalTranscriptPassedCredits,
     enrolledCredits,
+    inProgramEnrolledCredits,
+    outsideEnrolledCredits,
+    assumedPassedUnits,
     assumedInProgramUnits,
     assumedOutsideUnits,
     remainingCredits,
