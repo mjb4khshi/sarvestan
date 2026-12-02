@@ -54,7 +54,11 @@ import {
 } from '../services/curriculum/index.js';
 import { extractRequiredFacultyCodes } from '../services/adapter/behestan2CurriculumAdapter.js';
 import { getSnapshot, subscribeStore, getStaleOrMissingFaculties107 } from '../services/behestan/store.js';
-import { fetchReport107ByFaculty } from '../services/behestan/client.js';
+import {
+  fetchReport107ByFaculty,
+  fetchViewReport,
+  UNIVERSITY_CURRICULUM_REPORTS,
+} from '../services/behestan/client.js';
 import { getSelectedUniversity, isSessionAlive } from '../services/behestan/session.js';
 const EXTENSION_BRIDGE_LOADERS = import.meta.glob('../services/extensionBridge.js');
 import {
@@ -79,7 +83,14 @@ const STATUS_BADGE_MAP = {
   [ELIGIBILITY_STATUS.LOCKED]: { label: 'قفل‌شده', cls: 'bg-base-500/25 text-neutral' },
 };
 
-function DataSourcePill({ fallbackMode, isAnonymousTemplate, fetchedFaculties }) {
+const UNIVERSITY_REPORT_LABELS = {
+  kntu: { chartCode: '۲۸۴', rulesCode: '۱۰۷', refreshLabel: 'به‌روزرسانی ۱۰۷', rulesName: 'گزارش ۱۰۷' },
+  aut: { chartCode: '۲۸۴', rulesCode: '۱۰۷', refreshLabel: 'به‌روزرسانی ۱۰۷', rulesName: 'گزارش ۱۰۷' },
+  sbu: { chartCode: '۲۷۲', rulesCode: '۲۷۱', refreshLabel: 'به‌روزرسانی ۲۷۲ و ۲۷۱', rulesName: 'گزارش ۲۷۱' },
+  ut: { chartCode: '۱۲۷۲', rulesCode: '۱۲۲۵', refreshLabel: 'به‌روزرسانی ۱۲۷۲ و ۱۲۲۵', rulesName: 'گزارش ۱۲۲۵' },
+};
+
+function DataSourcePill({ fallbackMode, isAnonymousTemplate, fetchedFaculties, uniMeta, hasPrereqForm }) {
   if (isAnonymousTemplate) {
     return (
       <span className="text-[9.5px] font-black px-2 py-0.5 rounded-lg bg-accent-soft text-accent border border-accent/30 shrink-0">
@@ -90,7 +101,9 @@ function DataSourcePill({ fallbackMode, isAnonymousTemplate, fetchedFaculties })
   if (fallbackMode === FALLBACK_MODES.FULL_DYNAMIC) {
     return (
       <span className="text-[9.5px] font-black px-2 py-0.5 rounded-lg bg-success-soft text-success border border-success/30 shrink-0">
-        زنده ۲۸۴ + ۱۰۷ ({toFaDigits((fetchedFaculties || []).length)} دانشکده)
+        {hasPrereqForm
+          ? `زنده ${uniMeta.chartCode} + ${uniMeta.rulesCode}`
+          : `زنده ${uniMeta.chartCode} + ${uniMeta.rulesCode} (${toFaDigits((fetchedFaculties || []).length)} دانشکده)`}
       </span>
     );
   }
@@ -104,7 +117,7 @@ function DataSourcePill({ fallbackMode, isAnonymousTemplate, fetchedFaculties })
   if (fallbackMode === FALLBACK_MODES.REPORT_284_ONLY) {
     return (
       <span className="text-[9.5px] font-black px-2 py-0.5 rounded-lg bg-base-500/25 text-warn border border-warn/35 shrink-0">
-        فقط سرفصل ۲۸۴
+        فقط سرفصل {uniMeta.chartCode}
       </span>
     );
   }
@@ -151,6 +164,8 @@ export default function CurriculumChartModal({
   const [refresh107Progress, setRefresh107Progress] = useState(null); // { done, total, faculty }
   const [sessionExpiredAlert, setSessionExpiredAlert] = useState('');
   const [showAllFacultyElectives, setShowAllFacultyElectives] = useState(false);
+  const [electiveSearchQuery, setElectiveSearchQuery] = useState('');
+  const [includeElectivesInDag, setIncludeElectivesInDag] = useState(false);
   const [inlineNotice, setInlineNotice] = useState(null); // { tone: 'success'|'warn'|'danger'|'info', text }
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [pendingTemplateImport, setPendingTemplateImport] = useState(null);
@@ -261,10 +276,11 @@ export default function CurriculumChartModal({
         schedule: liveSnap?.schedule,
         curriculumOverrides: liveSnap?.curriculumOverrides,
         mode: simMode,
+        includeElectivesInDag,
       },
       liveSnap?.prereqGraph,
     );
-  }, [liveSnap, curriculumState, student, simMode]);
+  }, [liveSnap, curriculumState, student, simMode, includeElectivesInDag]);
 
   const {
     meta = {},
@@ -342,13 +358,59 @@ export default function CurriculumChartModal({
   const isSessionError = (msg) =>
     /sid|ticket|401|403|نشست|منقضی|unauthoriz|session|expired|login/i.test(String(msg || ''));
 
-  // به‌روزرسانی قوانین گزارش ۱۰۷
-  const handleRefresh107 = async () => {
+  const uniId = liveSnap?.profile?.university || student?.university || getSelectedUniversity() || 'kntu';
+  const uniCfg = UNIVERSITY_CURRICULUM_REPORTS[uniId] || UNIVERSITY_CURRICULUM_REPORTS.kntu;
+  const uniMeta = UNIVERSITY_REPORT_LABELS[uniId] || UNIVERSITY_REPORT_LABELS.kntu;
+  const hasPrereqForm = Boolean(uniCfg?.prereqForm);
+
+  // به‌روزرسانی چارت و قوانین پیش‌نیاز دانشگاه فعلی (۲۸۴/۱۰۷ یا ۲۷۲/۲۷۱ یا ۱۲۷۲/۱۲۲۵)
+  const handleRefreshCurriculumRules = async () => {
     if (refreshing107) return;
     setRefreshing107(true);
     setSessionExpiredAlert('');
     setRefresh107Progress(null);
     try {
+      if (hasPrereqForm) {
+        if (isExtEnv) {
+          const loader = Object.values(EXTENSION_BRIDGE_LOADERS)[0];
+          if (loader) {
+            const { requestCurriculumRefresh } = await loader();
+            const res = await requestCurriculumRefresh();
+            if (res?.ok) {
+              showNotice(`درخواست به‌روزرسانی گزارش‌های ${uniMeta.chartCode} و ${uniMeta.rulesCode} به تب بهستان ارسال شد.`, 'success');
+            } else {
+              setSessionExpiredAlert('تب فعالی از بهستان یافت نشد یا نشست منقضی شده است.');
+            }
+            return;
+          }
+        }
+
+        if (!isSessionAlive()) {
+          setSessionExpiredAlert('نشست بهستان منقضی شده است.');
+          return;
+        }
+
+        setRefresh107Progress({ done: 1, total: 2, faculty: uniMeta.chartCode });
+        const rChart = await fetchViewReport(uniCfg.curriculumForm, null, { customBmv: uniCfg.curriculumBmv });
+        if (rChart?.error && isSessionError(rChart.error)) {
+          setSessionExpiredAlert('نشست بهستان منقضی شده است.');
+          return;
+        }
+        setRefresh107Progress({ done: 2, total: 2, faculty: uniMeta.rulesCode });
+        const rPrereq = await fetchViewReport(uniCfg.prereqForm, null, { customBmv: uniCfg.prereqBmv });
+        if (rPrereq?.error && isSessionError(rPrereq.error)) {
+          setSessionExpiredAlert('نشست بهستان منقضی شده است.');
+          return;
+        }
+        if (rChart?.report || rPrereq?.graph) {
+          setCurriculumTick((t) => t + 1);
+          showNotice(`گزارش‌های ${uniMeta.chartCode} و ${uniMeta.rulesCode} با موفقیت به‌روز شد ✓`, 'success');
+        } else {
+          showNotice(rPrereq?.error || rChart?.error || `دریافت گزارش‌های ${uniMeta.chartCode} و ${uniMeta.rulesCode} ناموفق بود.`, 'warn');
+        }
+        return;
+      }
+
       const requiredFacs = extractRequiredFacultyCodes({
         curriculumReport: liveSnap?.curriculumReport,
         courses: liveSnap?.courses || [],
@@ -357,7 +419,7 @@ export default function CurriculumChartModal({
         profile: liveSnap?.profile || student || {},
       });
       if (!requiredFacs.length) {
-        showNotice('هنوز کد درسی برای شناسایی دانشکده‌های ۱۰۷ دریافت نشده است.', 'warn');
+        showNotice(`هنوز کد درسی برای شناسایی دانشکده‌های ${uniMeta.rulesCode} دریافت نشده است.`, 'warn');
         return;
       }
 
@@ -367,7 +429,7 @@ export default function CurriculumChartModal({
           const { requestReport107Sync } = await loader();
           const res = await requestReport107Sync(requiredFacs, { force: true });
           if (res?.ok) {
-            showNotice(`درخواست به‌روزرسانی ۱۰۷ برای ${toFaDigits(requiredFacs.length)} دانشکده به تب بهستان ارسال شد.`, 'success');
+            showNotice(`درخواست به‌روزرسانی ${uniMeta.rulesCode} برای ${toFaDigits(requiredFacs.length)} دانشکده به تب بهستان ارسال شد.`, 'success');
           } else {
             setSessionExpiredAlert('تب فعالی از بهستان یافت نشد یا نشست منقضی شده است.');
           }
@@ -381,7 +443,7 @@ export default function CurriculumChartModal({
       }
 
       const staleOrAll = getStaleOrMissingFaculties107(requiredFacs, {
-        universityId: getSelectedUniversity(),
+        universityId: uniId,
         force: true,
       });
       let okCount = 0;
@@ -395,17 +457,17 @@ export default function CurriculumChartModal({
       }
       if (okCount > 0) {
         setCurriculumTick((t) => t + 1);
-        showNotice(`قوانین ۱۰۷ برای ${toFaDigits(okCount)} دانشکده با موفقیت به‌روز شد ✓`, 'success');
+        showNotice(`قوانین ${uniMeta.rulesCode} برای ${toFaDigits(okCount)} دانشکده با موفقیت به‌روز شد ✓`, 'success');
       } else if (isSessionError(errMsg)) {
         setSessionExpiredAlert('نشست بهستان منقضی شده است.');
       } else {
-        showNotice(errMsg || 'گزارش ۱۰۷ در سامانه این دانشگاه در دسترس نبود.', 'warn');
+        showNotice(errMsg || `${uniMeta.rulesName} در سامانه این دانشگاه در دسترس نبود.`, 'warn');
       }
     } catch (e) {
       if (isSessionError(e?.message || e)) {
         setSessionExpiredAlert('نشست بهستان منقضی شده است.');
       } else {
-        showNotice(`خطا در به‌روزرسانی ۱۰۷: ${e?.message || e}`, 'danger');
+        showNotice(`خطا در به‌روزرسانی ${uniMeta.rulesCode}: ${e?.message || e}`, 'danger');
       }
     } finally {
       setRefreshing107(false);
@@ -677,6 +739,8 @@ export default function CurriculumChartModal({
                   fallbackMode={fallbackMode}
                   isAnonymousTemplate={isAnonymousTemplate}
                   fetchedFaculties={fetchedFaculties}
+                  uniMeta={uniMeta}
+                  hasPrereqForm={hasPrereqForm}
                 />
               </div>
               <p className="text-[10.5px] sm:text-[11px] text-neutral truncate mt-0.5">
@@ -725,13 +789,13 @@ export default function CurriculumChartModal({
                     type="button"
                     onClick={() => {
                       setToolsMenuOpen(false);
-                      handleRefresh107();
+                      handleRefreshCurriculumRules();
                     }}
                     disabled={refreshing107}
                     className="w-full px-2.5 py-2 rounded-xl hover:bg-base-500/25 text-base-content flex items-center gap-2 cursor-pointer disabled:opacity-60 text-right"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 text-primary ${refreshing107 ? 'animate-spin' : ''}`} />
-                    <span>به‌روزرسانی ۱۰۷</span>
+                    <span>{uniMeta.refreshLabel}</span>
                   </button>
                   <button
                     type="button"
@@ -916,7 +980,7 @@ export default function CurriculumChartModal({
                 )}
                 <button
                   type="button"
-                  onClick={handleRefresh107}
+                  onClick={handleRefreshCurriculumRules}
                   className="px-3 py-1.5 rounded-xl bg-base-500/30 text-base-content font-bold cursor-pointer flex items-center gap-1"
                 >
                   <RefreshCw className="w-3 h-3" />
@@ -926,7 +990,7 @@ export default function CurriculumChartModal({
             </div>
           )}
 
-          {/* نوار پیشرفت زنده هنگام به‌روزرسانی ۱۰۷ روی چارت لودشده */}
+          {/* نوار پیشرفت زنده هنگام به‌روزرسانی چارت و قوانین */}
           {refreshing107 && !isEmptyChart && (
             <div className="p-2.5 rounded-2xl bg-primary-soft border border-primary/35 space-y-1.5 text-[11px] text-primary font-bold shrink-0">
               <div className="flex items-center justify-between gap-2">
@@ -934,8 +998,10 @@ export default function CurriculumChartModal({
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                   <span>
                     {refresh107Progress
-                      ? `در حال دریافت قوانین دانشکده ${toFaDigits(refresh107Progress.done)} از ${toFaDigits(refresh107Progress.total)}...`
-                      : 'در حال دریافت قوانین گزارش ۱۰۷...'}
+                      ? (hasPrereqForm
+                        ? `در حال دریافت گزارش ${refresh107Progress.faculty} (${toFaDigits(refresh107Progress.done)} از ${toFaDigits(refresh107Progress.total)})...`
+                        : `در حال دریافت قوانین دانشکده ${toFaDigits(refresh107Progress.done)} از ${toFaDigits(refresh107Progress.total)}...`)
+                      : `در حال دریافت قوانین ${uniMeta.rulesName}...`}
                   </span>
                 </span>
                 {refresh107Progress && (
@@ -969,19 +1035,19 @@ export default function CurriculumChartModal({
             <div className="p-2.5 rounded-2xl bg-base-500/20 border border-warn/40 flex items-center gap-2 text-[11px] text-base-content">
               <AlertTriangle className="w-4 h-4 shrink-0 text-warn" />
               <span>
-                قوانین پیش‌نیاز و هم‌نیاز (گزارش ۱۰۷) هنوز همگام‌سازی نشده یا در سامانه این دانشگاه در دسترس نیست؛ چارت بر اساس سرفصل‌های ۲۸۴ نمایش داده می‌شود.
+                قوانین پیش‌نیاز و هم‌نیاز ({uniMeta.rulesName}) هنوز همگام‌سازی نشده یا در سامانه این دانشگاه در دسترس نیست؛ چارت بر اساس سرفصل‌های {uniMeta.chartCode} نمایش داده می‌شود.
               </span>
             </div>
           )}
 
-          {activeTab !== 'graph' && !isEmptyChart && missingFaculties.length > 0 && fallbackMode === FALLBACK_MODES.FULL_DYNAMIC && (
+          {activeTab !== 'graph' && !isEmptyChart && !hasPrereqForm && missingFaculties.length > 0 && fallbackMode === FALLBACK_MODES.FULL_DYNAMIC && (
             <div className="p-2 rounded-xl bg-base-500/15 border border-base-500/30 flex items-center justify-between gap-2 text-[10.5px] text-neutral">
               <span>
                 قوانین دانشکده‌های ({toFaDigits(missingFaculties.join('، '))}) هنوز کش نشده‌اند.
               </span>
               <button
                 type="button"
-                onClick={handleRefresh107}
+                onClick={handleRefreshCurriculumRules}
                 className="text-primary font-bold cursor-pointer shrink-0"
               >
                 دریافت
@@ -993,7 +1059,7 @@ export default function CurriculumChartModal({
             <div className="p-2.5 rounded-2xl bg-base-500/20 border border-base-500/35 flex items-center gap-2 text-[11px] text-neutral">
               <Info className="w-4 h-4 shrink-0 text-primary" />
               <span>
-                گزارش‌های ۲۸۴ و ۱۰۷ برای این سامانه در دسترس نیستند؛ سوابق کارنامه و آمار واحدها نمایش داده می‌شود.
+                گزارش‌های {uniMeta.chartCode} و {uniMeta.rulesCode} برای این سامانه در دسترس نیستند؛ سوابق کارنامه و آمار واحدها نمایش داده می‌شود.
               </span>
             </div>
           )}
@@ -1162,7 +1228,22 @@ export default function CurriculumChartModal({
 
               {/* محتوای تب‌ها */}
               {activeTab === 'graph' && (
-                <div className="flex-1 min-h-0 flex flex-col">
+                <div className="flex-1 min-h-0 flex flex-col gap-1.5">
+                  {electivePool.length > 0 && (
+                    <div className="flex items-center justify-end shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setIncludeElectivesInDag((v) => !v)}
+                        className={`px-2.5 py-1 rounded-xl text-[10px] font-bold border transition-colors cursor-pointer ${
+                          includeElectivesInDag
+                            ? 'bg-accent-soft text-accent border-accent/40'
+                            : 'bg-base-500/15 text-neutral border-base-500/30 hover:text-base-content'
+                        }`}
+                      >
+                        {includeElectivesInDag ? 'پنهان‌کردن اختیاری‌ها در گراف' : 'نمایش اختیاری‌ها در گراف'}
+                      </button>
+                    </div>
+                  )}
                   <CurriculumGraphView
                     graph={graph}
                     coursesByCode={coursesByCode}
@@ -1177,7 +1258,7 @@ export default function CurriculumChartModal({
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-bold text-neutral">
-                      سرفصل‌های مصوب ۲۸۴ و وضعیت تکمیل واحدها
+                      سرفصل‌های مصوب {uniMeta.chartCode} و وضعیت تکمیل واحدها
                     </span>
                     <button
                       type="button"
@@ -1248,7 +1329,7 @@ export default function CurriculumChartModal({
                             {cat.isElectivePoolOnly && cat.courses.length === 0 ? (
                               <div className="p-2.5 rounded-xl bg-base/70 border border-base-500/25 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                                 <span className="text-neutral">
-                                  این سرفصل در گزارش ۲۸۴ فهرست ثابت ندارد؛ دروس مجاز آن در استخر انتخابی دانشکده موجود است.
+                                  این سرفصل در گزارش {uniMeta.chartCode} فهرست ثابت ندارد؛ دروس مجاز آن در استخر انتخابی دانشکده موجود است.
                                 </span>
                                 <button
                                   type="button"
@@ -1285,7 +1366,7 @@ export default function CurriculumChartModal({
                                         {(c.isManualOverride || c.equivInfo || c.matchedByCatalogType) && (
                                           <span className="text-neutral font-bold truncate">
                                             {[
-                                              c.matchedByCatalogType ? 'تطبیق‌شده از ۱۰۷' : '',
+                                              c.matchedByCatalogType ? `تطبیق‌شده از ${uniMeta.rulesCode}` : '',
                                               c.isManualOverride ? 'دستی' : '',
                                               c.equivInfo ? 'معادل' : '',
                                             ]
@@ -1305,11 +1386,11 @@ export default function CurriculumChartModal({
                     );
                   })}
 
-                  {/* دروس ثبت‌نشده در ردیف‌های ۲۸۴ */}
+                  {/* دروس ثبت‌نشده در ردیف‌های چارت */}
                   {outsideProgramCourses.length > 0 && (
                     <div className="rounded-2xl bg-base-500/15 border border-base-500/30 p-3 space-y-2">
                       <h4 className="text-[12px] font-black text-base-content">
-                        دروس ثبت‌نشده در ردیف‌های ۲۸۴ ({toFaDigits(outsideProgramCourses.length)})
+                        دروس ثبت‌نشده در ردیف‌های {uniMeta.chartCode} ({toFaDigits(outsideProgramCourses.length)})
                       </h4>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         {outsideProgramCourses.map((c) => {
@@ -1388,7 +1469,7 @@ export default function CurriculumChartModal({
                       title: 'قابل اخذ قطعی در ترم انتخاب واحد',
                       list: eligibilityBuckets.available,
                       badgeCls: 'bg-primary-soft text-primary',
-                      subText: (c) => (c.overriddenNone ? 'دارای مصوبه معافیت پیش‌نیاز (۱۰۷)' : 'تمامی پیش‌نیازها پاس شده'),
+                      subText: (c) => (c.overriddenNone ? `دارای مصوبه معافیت پیش‌نیاز (${uniMeta.rulesCode})` : 'تمامی پیش‌نیازها پاس شده'),
                     },
                     {
                       title: 'قابل اخذ همراه با هم‌نیاز',
@@ -1450,17 +1531,25 @@ export default function CurriculumChartModal({
                       </div>
                     ))}
 
-                  {/* استخر دروس تخصصی انتخابی دانشکده (۱۰۷) */}
+                  {/* استخر دروس اختیاری / انتخابی دانشکده */}
                   {(() => {
-                    const visibleElectives = showAllFacultyElectives
+                    const baseElectives = showAllFacultyElectives
                       ? [...electivePool, ...secondaryElectivePool]
                       : electivePool;
+                    const eq = electiveSearchQuery.trim();
+                    const visibleElectives = eq
+                      ? baseElectives.filter(
+                          (el) =>
+                            String(el.name || '').includes(eq) ||
+                            String(el.code || '').includes(eq),
+                        )
+                      : baseElectives;
                     return (
                   <div className="rounded-2xl bg-base-500/15 border border-accent/30 p-3 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h4 className="text-[12px] font-black text-base-content">
-                          استخر دروس تخصصی انتخابی دانشکده ({toFaDigits(visibleElectives.length)})
+                          استخر دروس اختیاری ({toFaDigits(visibleElectives.length)})
                         </h4>
                         {emptyElectiveCategory && (
                           <p className="text-[10px] text-neutral mt-0.5">
@@ -1496,9 +1585,24 @@ export default function CurriculumChartModal({
                       </div>
                     </div>
 
+                    {baseElectives.length > 6 && (
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral" />
+                        <input
+                          type="text"
+                          value={electiveSearchQuery}
+                          onChange={(e) => setElectiveSearchQuery(e.target.value)}
+                          placeholder="جستجوی سریع در دروس اختیاری (نام یا کد)..."
+                          className="w-full pl-3 pr-8 py-1.5 rounded-xl bg-base/80 border border-base-500/30 text-[11px] text-base-content placeholder-neutral focus:outline-none focus:border-accent"
+                        />
+                      </div>
+                    )}
+
                     {visibleElectives.length === 0 ? (
                       <p className="text-[11px] text-neutral">
-                        در کاتالوگ کش‌شده فعلی درس تخصصی انتخابی بازی یافت نشد (برای دریافت استخر دانشکده دکمه «به‌روزرسانی ۱۰۷» را بزنید).
+                        {eq
+                          ? 'درس اختیاری با این عبارت یافت نشد.'
+                          : `در کاتالوگ کش‌شده فعلی درس اختیاری بازی یافت نشد (برای دریافت، «${uniMeta.refreshLabel}» را بزنید).`}
                       </p>
                     ) : (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[260px] overflow-y-auto pr-0.5 no-scrollbar">
@@ -1575,7 +1679,7 @@ export default function CurriculumChartModal({
                                 </span>
                                 <span className="text-[9px] font-bold text-neutral shrink-0">
                                   {c.lockInfo?.rulesUnavailable
-                                    ? 'بدون ۱۰۷'
+                                    ? `بدون ${uniMeta.rulesCode}`
                                     : `${toFaDigits(c.lockInfo?.fastestPathMissingCount || 0)} شرط مانده`}
                                 </span>
                               </div>
@@ -1857,7 +1961,7 @@ export default function CurriculumChartModal({
                     {(selectedCourse.prereqDnf || []).length === 0 ? (
                       <p className="text-[10.5px] text-neutral bg-base-500/10 p-2 rounded-xl">
                         {selectedCourse.overriddenNone
-                          ? 'مطابق گزارش ۱۰۷، این درس برای نظام شما فاقد پیش‌نیاز اعلام شده است.'
+                          ? `مطابق ${uniMeta.rulesName}، این درس برای نظام شما فاقد پیش‌نیاز اعلام شده است.`
                           : 'پیش‌نیازی برای این درس ثبت نشده است.'}
                       </p>
                     ) : (
@@ -1952,7 +2056,7 @@ export default function CurriculumChartModal({
                       <div className="flex flex-wrap gap-1">
                         {selectedCourse.equivInfo && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-primary-soft text-primary">
-                            {toPersianCourseName(selectedCourse.equivInfo.targetName)} ({selectedCourse.equivInfo.source === 'report284' ? 'رسمی ۲۸۴' : selectedCourse.equivInfo.source === 'manual' ? 'دستی' : 'قانون ۱۰۷'})
+                            {toPersianCourseName(selectedCourse.equivInfo.targetName)} ({selectedCourse.equivInfo.source === 'report284' ? `رسمی ${uniMeta.chartCode}` : selectedCourse.equivInfo.source === 'manual' ? 'دستی' : `قانون ${uniMeta.rulesCode}`})
                           </span>
                         )}
                         {(selectedCourse.equivalents || []).map((eqCode) => (

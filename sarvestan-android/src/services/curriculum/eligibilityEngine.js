@@ -1091,6 +1091,7 @@ export function evaluateCurriculum({
 
     const minUnits = Number(cat.minUnits) || 0;
     const maxUnits = Number(cat.maxUnits) || minUnits;
+    const targetMaxUnits = maxUnits || minUnits;
 
     const effectivePassedUnits =
       cat.isElectivePoolOnly && (cat.passedUnits || 0) > calcPassedUnits ? Number(cat.passedUnits) : calcPassedUnits;
@@ -1098,6 +1099,15 @@ export function evaluateCurriculum({
       cat.isElectivePoolOnly && (cat.passedCourses || 0) > calcPassedCourses
         ? Number(cat.passedCourses)
         : calcPassedCourses;
+
+    const totalListedUnits = evaluatedCourses.reduce((sum, c) => sum + (c.units || 0), 0);
+    const isCompleted =
+      !cat.isOutside && minUnits > 0 && (effectivePassedUnits + calcEnrolledUnits) >= targetMaxUnits;
+    const isLargeElective =
+      !cat.isOutside &&
+      minUnits > 0 &&
+      (/اختیاری|انتخابی/.test(normCanonicalText(cat.name)) ||
+        (evaluatedCourses.length > 15 && totalListedUnits >= 2 * targetMaxUnits));
 
     return {
       ...cat,
@@ -1110,10 +1120,44 @@ export function evaluateCurriculum({
       enrolledUnits: calcEnrolledUnits,
       assumedPassedUnits: calcAssumedPassedUnits,
       pinnedUnits: cat.isElectivePoolOnly ? totalPinnedUnits : 0,
+      isCompleted,
+      isLargeElective,
       remainingMinUnits: Math.max(0, minUnits - effectivePassedUnits),
       remainingMaxUnits: Math.max(0, maxUnits - effectivePassedUnits),
     };
   });
+
+  // ۷ب. پالایش انتخاب واحد: حذف دروس برنداشتهٔ سرفصل‌های تکمیل‌شده و انتقال دروس اختیاری پرجمعیت به استخر اختیاری
+  const uncompletedRequiredCodes = new Set();
+  const completedCategoryCodes = new Set();
+  const largeElectiveCategoryCodes = new Set();
+  for (const cat of categories) {
+    if (cat.isOutside) continue;
+    for (const c of cat.courses || []) {
+      if (!cat.isCompleted && !cat.isLargeElective) uncompletedRequiredCodes.add(c.code);
+      if (cat.isCompleted) completedCategoryCodes.add(c.code);
+      if (cat.isLargeElective) largeElectiveCategoryCodes.add(c.code);
+    }
+  }
+  const completedOnlyCodes = new Set(
+    [...completedCategoryCodes].filter((code) => !uncompletedRequiredCodes.has(code)),
+  );
+  const largeElectiveOnlyCodes = new Set(
+    [...largeElectiveCategoryCodes].filter((code) => !uncompletedRequiredCodes.has(code)),
+  );
+
+  const shouldExcludeFromEnrollmentBucket = (c) => {
+    if (!c) return false;
+    if (c.isPinnedElective || plannedSet.has(c.code)) return false;
+    return completedOnlyCodes.has(c.code) || largeElectiveOnlyCodes.has(c.code);
+  };
+  eligibilityBuckets.available = eligibilityBuckets.available.filter((c) => !shouldExcludeFromEnrollmentBucket(c));
+  eligibilityBuckets.availableWithCoreq = eligibilityBuckets.availableWithCoreq.filter(
+    (c) => !shouldExcludeFromEnrollmentBucket(c),
+  );
+  eligibilityBuckets.availableViaFailedPrereq = eligibilityBuckets.availableViaFailedPrereq.filter(
+    (c) => !shouldExcludeFromEnrollmentBucket(c),
+  );
 
   // ۸. استخر دروس تخصصی انتخابی هم‌مقطع و هم‌گروه دانشجو (با جداسازی سایر گروه‌ها/مقاطع دانشکده)
   const primaryElectivePrefixes = extractPrimaryElectivePrefixes(blueprint, studentSig);
@@ -1130,13 +1174,25 @@ export function evaluateCurriculum({
 
   const electivePool = [];
   const secondaryElectivePool = [];
+  const seenElectiveCodes = new Set();
   for (const c of facultyElectives) {
+    seenElectiveCodes.add(c.code);
     const isPrimary =
       c.isPinnedElective ||
       primaryElectivePrefixes.size === 0 ||
       primaryElectivePrefixes.has(c.code.slice(0, 4));
     if (isPrimary) electivePool.push(c);
     else secondaryElectivePool.push(c);
+  }
+  for (const cat of categories) {
+    if (!cat.isLargeElective || cat.isCompleted) continue;
+    for (const c of cat.courses || []) {
+      if (seenElectiveCodes.has(c.code)) continue;
+      if (c.status === ELIGIBILITY_STATUS.PASSED || c.status === ELIGIBILITY_STATUS.ENROLLED) continue;
+      seenElectiveCodes.add(c.code);
+      const fullEv = evaluatedMap.get(c.code) || c;
+      electivePool.push(fullEv);
+    }
   }
 
   // ۹. دروس واقعی خارج از برنامه (فقط سوابق مستقیم دانشجو/دستی/۲۸۴، هرگز معادل‌های برنداشته کاتالوگ ۱۰۷)
@@ -1202,9 +1258,31 @@ export function evaluateCurriculum({
   const totalAssumedPassedUnits = assumedInProgramUnits + assumedOutsideUnits;
 
   // ۱۱. ساخت گراف DAG ضدحلقه (فقط یال‌های prereq) + مسیر بحرانی
+  const includeElectivesInDag = Boolean(options?.includeElectivesInDag);
+  const requiredParentCodes = new Set();
+  for (const c of evaluatedMap.values()) {
+    if (!c.inChart || largeElectiveOnlyCodes.has(c.code)) continue;
+    for (const cl of c.prereqDnf || []) {
+      for (const t of cl.terms || []) {
+        if (t?.code) requiredParentCodes.add(t.code);
+      }
+    }
+  }
   const dagNodeCodes = new Set(
     [...evaluatedMap.values()]
-      .filter((c) => c.inChart || c.isOutside)
+      .filter((c) => {
+        if (!c.inChart && !c.isOutside) return false;
+        if (!includeElectivesInDag && largeElectiveOnlyCodes.has(c.code)) {
+          return (
+            c.status === ELIGIBILITY_STATUS.PASSED ||
+            c.status === ELIGIBILITY_STATUS.ENROLLED ||
+            c.isPinnedElective ||
+            plannedSet.has(c.code) ||
+            requiredParentCodes.has(c.code)
+          );
+        }
+        return true;
+      })
       .map((c) => c.code),
   );
   const graph = buildCurriculumDag(evaluatedMap, dagNodeCodes);

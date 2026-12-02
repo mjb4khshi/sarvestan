@@ -491,6 +491,7 @@ export async function fetchViewReport(formCode, termOrOptions, extraOptions = {}
       sid: getSid(),
       ct: '',
       sp: '{"UsrType":"0","TrmType":"2"}',
+      loc: 'fa',
       ut: '0',
       c,
     });

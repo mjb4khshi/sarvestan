@@ -525,7 +525,13 @@ function handleInterceptedData(dataType, payload) {
     case 'curriculum_report': {
       saveStorage('sarvestan_live_curriculum_report', payload);
       forwardToOverlay('SARVESTAN_DATA_UPDATE', { dataType: 'curriculumReport', payload });
-      console.log('[Sarvestan] curriculum report (284) saved');
+      console.log('[Sarvestan] curriculum report saved:', payload?.sourceReport || '284');
+      break;
+    }
+    case 'prereq_graph': {
+      saveStorage('sarvestan_live_prereq_graph', payload);
+      forwardToOverlay('SARVESTAN_DATA_UPDATE', { dataType: 'prereqGraph', payload });
+      console.log('[Sarvestan] prereq graph saved:', payload?.sourceReport || '271');
       break;
     }
     case 'report107_faculty': {
@@ -654,6 +660,8 @@ function forwardAllCachedDataToOverlay(session) {
   if (stats) forwardToOverlay('SARVESTAN_DATA_UPDATE', { dataType: 'curriculumStats', payload: stats });
   const rep284 = readStorage('sarvestan_live_curriculum_report', null);
   if (rep284) forwardToOverlay('SARVESTAN_DATA_UPDATE', { dataType: 'curriculumReport', payload: rep284 });
+  const prereqGraph = readStorage('sarvestan_live_prereq_graph', null);
+  if (prereqGraph) forwardToOverlay('SARVESTAN_DATA_UPDATE', { dataType: 'prereqGraph', payload: prereqGraph });
   const rep107 = readStorage('sarvestan_live_report107_index', null);
   if (rep107) forwardToOverlay('SARVESTAN_DATA_UPDATE', { dataType: 'report107Index', payload: rep107 });
   const r77 = readStorage('sarvestan_live_reg77', null);
@@ -732,7 +740,11 @@ window.addEventListener('message', (event) => {
     }
     return;
   }
-  if (event.data.action === 'SARVESTAN_FORCE_SYNC_CMD' || event.data.action === 'SARVESTAN_REFRESH_SCHEDULE') {
+  if (
+    event.data.action === 'SARVESTAN_FORCE_SYNC_CMD' ||
+    event.data.action === 'SARVESTAN_REFRESH_SCHEDULE' ||
+    event.data.action === 'SARVESTAN_REFRESH_CURRICULUM'
+  ) {
     try {
       window.postMessage({ action: event.data.action, source: 'sarvestan-overlay' }, '*');
     } catch (_) {}
@@ -1004,6 +1016,15 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
       try {
         window.postMessage({ action: 'SARVESTAN_REFRESH_SCHEDULE', reason: 'ui' }, '*');
         sendResponse({ status: 'REFRESH_SCHEDULE' });
+      } catch (e) {
+        sendResponse({ status: 'ERROR' });
+      }
+      return true;
+    }
+    if (msg.action === 'SARVESTAN_REFRESH_CURRICULUM') {
+      try {
+        window.postMessage({ action: 'SARVESTAN_REFRESH_CURRICULUM', reason: 'ui' }, '*');
+        sendResponse({ status: 'REFRESH_CURRICULUM' });
       } catch (e) {
         sendResponse({ status: 'ERROR' });
       }

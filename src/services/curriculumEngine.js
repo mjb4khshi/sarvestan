@@ -364,6 +364,7 @@ export function buildCurriculumState(
     options: {
       mode: opts.mode || 'current',
       plannedCodes: opts.plannedCodes || [],
+      includeElectivesInDag: Boolean(opts.includeElectivesInDag),
     },
   });
 
