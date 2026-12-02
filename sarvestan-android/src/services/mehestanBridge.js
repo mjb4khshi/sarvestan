@@ -177,6 +177,21 @@ function processIncomingSync(type, payload, allCourses) {
   }
 }
 
+function enrichCourseWithReg77(item, reg77ByCode) {
+  if (!item || !reg77ByCode) return item;
+  const codeKey = String(item.code || item.parentCourseCode || '').trim();
+  const r77 = codeKey ? reg77ByCode[codeKey] : null;
+  if (!r77) return item;
+  const curProf = String(item.professor || '').trim();
+  const hasProf = Boolean(curProf && curProf !== 'ـ');
+  return {
+    ...item,
+    professor: hasProf ? item.professor : (r77.professor || item.professor || ''),
+    units: item.units ? item.units : (r77.units ?? item.units ?? ''),
+    group: item.group ? item.group : (r77.group || item.group || ''),
+  };
+}
+
 /**
  * ارسال و همگام‌سازی مستقیم برنامه و رنگ دروس با مهستان از طریق اینترفیس نیتیو یا دیپ‌لینک
  */
@@ -184,6 +199,7 @@ export function exportScheduleToMehestan() {
   if (typeof window === 'undefined') return false;
 
   const snap = getSnapshot();
+  const reg77ByCode = snap?.reg77?.byCode || null;
   const term = detectCurrentTermId(snap?.courses || []) || estimateCurrentBehestanTermId();
   const schedule = getCurrentTermSchedule(term) || [];
   const courses = (snap?.courses || [])
@@ -194,30 +210,41 @@ export function exportScheduleToMehestan() {
       if (c.termId && String(c.termId) !== String(term)) return false;
       return true;
     })
-    .map((c) => ({
-      code: c.code || '',
-      name: c.name || '',
-      color: c.color || getToneForCourse(c),
-      professor: c.professor || '',
-      group: c.group || '',
-      units: c.units || '',
-      classType: c.classType || 'lecture',
-    }));
-  const scheduleWithColors = schedule.map((s) => ({
-    code: s.classType === 'ta' ? '' : (s.code || ''),
-    parentCourseCode: s.parentCourseCode || '',
-    name: s.name || s.title || '',
-    color: s.color || getToneForCourse(s),
-    professor: s.professor || '',
-    group: s.group || '',
-    units: s.classType === 'ta' ? 0 : (s.units || ''),
-    room: s.room || s.hall || '',
-    hall: s.hall || s.room || '',
-    day: s.day || '',
-    time: s.time || s.classTimeRaw || '',
-    daySlots: Array.isArray(s.daySlots) ? s.daySlots : [],
-    classType: s.classType || 'lecture',
-  }));
+    .map((c) =>
+      enrichCourseWithReg77(
+        {
+          code: c.code || '',
+          name: c.name || '',
+          color: c.color || getToneForCourse(c),
+          professor: c.professor || '',
+          group: c.group || '',
+          units: c.units || '',
+          classType: c.classType || 'lecture',
+        },
+        reg77ByCode,
+      ),
+    );
+  const scheduleWithColors = schedule.map((s) => {
+    const base = enrichCourseWithReg77(
+      {
+        code: s.classType === 'ta' ? '' : (s.code || ''),
+        parentCourseCode: s.parentCourseCode || '',
+        name: s.name || s.title || '',
+        color: s.color || getToneForCourse(s),
+        professor: s.professor || '',
+        group: s.group || '',
+        units: s.classType === 'ta' ? 0 : (s.units || ''),
+        room: s.room || s.hall || '',
+        hall: s.hall || s.room || '',
+        day: s.day || '',
+        time: s.time || s.classTimeRaw || '',
+        daySlots: Array.isArray(s.daySlots) ? s.daySlots : [],
+        classType: s.classType || 'lecture',
+      },
+      reg77ByCode,
+    );
+    return s.classType === 'ta' ? { ...base, units: 0 } : base;
+  });
 
   const p = snap?.profile || {};
   const payload = {
@@ -225,6 +252,7 @@ export function exportScheduleToMehestan() {
     courses,
     profile: {
       fullName: p.fullName || '',
+      firstName: p.firstName || '',
       studentNo: p.studentId || p.studentNo || '',
       major: p.major || '',
       faculty: p.faculty || '',
@@ -262,18 +290,29 @@ export function initMehestanBridge() {
 
   const getAllCoursesWithColors = () => {
     const snap = getSnapshot();
+    const reg77ByCode = snap?.reg77?.byCode || null;
     const term = detectCurrentTermId(snap?.courses || []) || estimateCurrentBehestanTermId();
     const schedule = getCurrentTermSchedule(term) || [];
     const courses = (snap?.courses || [])
       .filter((c) => !c?.termId || String(c.termId) === String(term))
-      .map((c) => ({
-        ...c,
-        color: getToneForCourse(c),
-      }));
-    const scheduleWithColors = schedule.map((s) => ({
-      ...s,
-      color: getToneForCourse(s),
-    }));
+      .map((c) =>
+        enrichCourseWithReg77(
+          {
+            ...c,
+            color: getToneForCourse(c),
+          },
+          reg77ByCode,
+        ),
+      );
+    const scheduleWithColors = schedule.map((s) =>
+      enrichCourseWithReg77(
+        {
+          ...s,
+          color: getToneForCourse(s),
+        },
+        reg77ByCode,
+      ),
+    );
     const combined = [...scheduleWithColors];
     courses.forEach((c) => {
       if (!combined.some((x) => x.name === c.name || (x.code && x.code === c.code))) {
