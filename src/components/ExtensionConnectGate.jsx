@@ -33,9 +33,7 @@ export default function ExtensionConnectGate() {
 
   const uniList = UNIVERSITIES.filter((u) => !u.disabled);
   const current = UNIVERSITIES.find((u) => u.id === uni) || uniList[0];
-
-  // داده‌ای از تب‌های دانشگاه رسیده؟ داشبورد را بازی کن
-  if (live || profile?.isLoggedIn) return null;
+  const isDismissed = Boolean(live || profile?.isLoggedIn);
 
   const pickUni = (id) => {
     setUni(id);
@@ -72,13 +70,14 @@ export default function ExtensionConnectGate() {
 
   // یک بررسی خودکار هنگام باز شدن داشبورد
   useEffect(() => {
+    if (isDismissed) return;
     checkConnection();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [isDismissed]);
 
   // اگر داده در حین نبودِ گیت برسد، useSarvestanData رندر جدید می‌دهد و گیت محو می‌شود
-  useBodyScrollLock(true);
-  if (typeof document === 'undefined') return null;
+  useBodyScrollLock(!isDismissed);
+  if (isDismissed || typeof document === 'undefined') return null;
 
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-base/95">
