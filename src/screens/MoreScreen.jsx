@@ -705,7 +705,7 @@ function MoreScreen({
 
 
   const INVITE_TEXT =
-    'سلام!\nدیدم هنوز داری با سامانه بهستان کلنجار میری، گفتم سروستان رو بهت معرفی کنم\n\nاپلیکیشن هوشمند دانشجویان (نسخه جدید ۲.۱ تهران):\n• کارکرد کاملاً آفلاین برنامه کلاسی و امتحانات\n• ۳ ویجت زنده و هوشمند برای صفحه اصلی گوشی\n• تایپوگرافی جذاب آراد نقاط ۲ (Dots 2)\n• تم اصیل ایرانی روشن و دارک\n• پشتیبانی کامل از دانشجویان کهاد (دورشته‌ای)\n• حالت سکوت خودکار گوشی سر کلاس (DND)\n• یادآور هفتگی رزرو غذای سماد\n• کارنامه، محاسبه‌گر معدل و تحلیل بدهی شهریه\n• ۱۰۰٪ امن، بدون واسطه و بدون نیاز به سرور یا فیلترشکن\n\nدانلود مستقیم نسخه اندروید و افزونه مرورگر:\nhttps://mjb4khshi.github.io/sarvestan';
+    'سلام!\nدیدم هنوز داری با سامانه بهستان کلنجار میری، گفتم سروستان رو بهت معرفی کنم\n\nاپلیکیشن هوشمند دانشجویان (نسخه جدید ۲.۲ فردوسی):\n• کارکرد کاملاً آفلاین برنامه کلاسی و امتحانات\n• ۳ ویجت زنده و هوشمند برای صفحه اصلی گوشی\n• تایپوگرافی جذاب آراد نقاط ۲ (Dots 2)\n• تم اصیل ایرانی روشن و دارک\n• پشتیبانی کامل از دانشجویان کهاد (دورشته‌ای)\n• حالت سکوت خودکار گوشی سر کلاس (DND)\n• یادآور هفتگی رزرو غذای سماد\n• کارنامه، محاسبه‌گر معدل و تحلیل بدهی شهریه\n• ۱۰۰٪ امن، بدون واسطه و بدون نیاز به سرور یا فیلترشکن\n\nدانلود مستقیم نسخه اندروید و افزونه مرورگر:\nhttps://mjb4khshi.github.io/sarvestan';
 
   const handleCopyInvite = () => {
     navigator.clipboard?.writeText(INVITE_TEXT);
@@ -1530,8 +1530,8 @@ function MoreScreen({
                     : updateState.error
                     ? `${updateState.error} — کلیک برای تلاش دوباره`
                     : updateState.checked
-                    ? `نسخه ۲.۱ تهران آخرین نگارش منتشرشده است `
-                    : `نسخه کنونی: ۲.۱ تهران · کلیک برای بررسی`}
+                    ? `نسخه ۲.۲ فردوسی آخرین نگارش منتشرشده است `
+                    : `نسخه کنونی: ۲.۲ فردوسی · کلیک برای بررسی`}
                 </p>
               </div>
             </div>
@@ -1680,7 +1680,7 @@ function MoreScreen({
           طراحی و توسعه توسط <span className="font-mono font-bold text-base-content">@mjb4khshi</span> با چای و حوصله بسیار 
         </p>
         <p className="text-[10px] text-neutral/60 font-mono">
-          نسخه {toFaDigits('2.1')} تهران سروستان {getAppPlatformBadge()} · Sarv UI
+          نسخه {toFaDigits('2.2')} فردوسی سروستان {getAppPlatformBadge()} · Sarv UI
         </p>
       </div>
 
@@ -1776,7 +1776,7 @@ function MoreScreen({
                 <div className="sarv-card p-3.5 bg-base-500/15 border border-dashed border-base-500/40 text-[12px] leading-relaxed">
                   <p className="text-base-content font-bold mb-2 flex items-center justify-between">
                     <span>متن آماده برای ارسال:</span>
-                    <span className="text-[10px] text-accent font-mono font-bold bg-accent/15 px-2 py-0.5 rounded-full">نسخه ۲ تهران</span>
+                    <span className="text-[10px] text-accent font-mono font-bold bg-accent/15 px-2 py-0.5 rounded-full">نسخه ۲.۲ فردوسی</span>
                   </p>
                   <p className="text-neutral select-all whitespace-pre-wrap font-sans text-[11.5px] leading-relaxed">
                     {INVITE_TEXT}

@@ -55,7 +55,7 @@ function shrinkCoursesForQr(courses) {
  */
 export function exportSnapshotBundle({ shrinkPhoto = false } = {}) {
   const bundle = {
-    version: '2.1.2',
+    version: '2.2',
     exportedAt: new Date().toISOString(),
     data: {},
   };

@@ -2522,10 +2522,59 @@
       }
     }
 
+    async function fetchReportSequence(formCode, bmvXml = '<Root/>', bmuXml = '<Root/>') {
+      const isAutOrSbuOrUt =
+        window.location.hostname.includes('aut.ac.ir') ||
+        window.location.hostname.includes('sbu.ac.ir') ||
+        window.location.hostname.includes('ut.ac.ir');
+      const navRes = await navForm(String(formCode), { ft: '1' });
+      const seq = String(navRes?.oaut?.rp?.seq || Math.floor(800000000 + Math.random() * 100000));
+      if (isAutOrSbuOrUt || String(formCode) === '107') {
+        const filterRp = (c) => ({
+          ft: '1',
+          f: String(formCode),
+          seq,
+          subfrm: '0',
+          sid,
+          ct: '',
+          sp: '{"UsrType":"0","TrmType":"2"}',
+          loc: 'fa',
+          ut: '0',
+          c,
+        });
+        await postJson(`${window.location.origin}/frm/BAS0203_CMP_REP_MultiFilter/BAS0203_CMP_REP_MultiFilter.svc/`, {
+          rp: filterRp('110001'), t, r: { AFZ6: '0' }, act: '00', MaxHlp: 200,
+        }).catch(() => {});
+        await postJson(`${window.location.origin}/frm/BAS0203_CMP_Sort_REP_FILTER2/BAS0203_CMP_Sort_REP_FILTER2.svc/`, {
+          rp: filterRp('110067'), t, r: {}, act: '08', MaxHlp: 200,
+        }).catch(() => {});
+      }
+      const reqBody = {
+        rp: {
+          ft: '1',
+          f: String(formCode),
+          seq,
+          subfrm: '0',
+          sid,
+          ct: '',
+          sp: '{"UsrType":"0","TrmType":"2"}',
+          loc: 'fa',
+          ut: '0',
+          c: 110015,
+        },
+        t,
+        r: { Ra3: '0', BMu: bmuXml || '<Root/>', BMv: bmvXml || '<Root/>', AFek: '1' },
+        act: '08',
+        MaxHlp: 200,
+      };
+      const txt = await postJson(`${window.location.origin}/frm/BAS0237_CMP_ViewReport/BAS0237_CMP_ViewReport.svc/`, reqBody);
+      processResponseData('BAS0237_CMP_ViewReport', txt, JSON.stringify(reqBody));
+      return txt;
+    }
+
     async function runQueue() {
       try {
         const apiOrigin = window.location.origin || 'https://behestan.kntu.ac.ir';
-        const isAutOrSbu = window.location.hostname.includes('aut.ac.ir') || window.location.hostname.includes('sbu.ac.ir');
 
         // ۱. فعال‌سازی نشست میزکار بهستان (فرم ۱۱۱۳۰)
         await navForm('11130');
@@ -2538,38 +2587,8 @@
           if (userLoggedOut || isManualLogoutLocked()) return;
           await delay(90);
           try {
-            await navForm(job.f, { ft: '1' });
-            if (isAutOrSbu) {
-              await postJson(`${apiOrigin}/frm/BAS0203_CMP_REP_MultiFilter/BAS0203_CMP_REP_MultiFilter.svc/`, {
-                rp: { ft: '1', f: String(job.f), seq: String(seqNum++), subfrm: '0', sid, ct: '', sp: '{"UsrType":"0","TrmType":"2"}', ut: '0', c: '110001' },
-                t, r: { AFZ6: '0' }, act: '00', MaxHlp: 200
-              }).catch(() => {});
-              await postJson(`${apiOrigin}/frm/BAS0203_CMP_Sort_REP_FILTER2/BAS0203_CMP_Sort_REP_FILTER2.svc/`, {
-                rp: { ft: '1', f: String(job.f), seq: String(seqNum++), subfrm: '0', sid, ct: '', sp: '{"UsrType":"0","TrmType":"2"}', ut: '0', c: '110067' },
-                t, r: {}, act: '08', MaxHlp: 200
-              }).catch(() => {});
-            }
-
             const bmv = job.term ? '<Root><N id="4" ft="7" fs="0" M="' + job.term + '" F="' + job.term + '"/></Root>' : '<Root/>';
-            const reqBody = {
-              rp: {
-                ft: '1',
-                f: job.f,
-                seq: String(seqNum++),
-                subfrm: '0',
-                sid,
-                ct: '',
-                sp: '{"UsrType":"0","TrmType":"2"}',
-                ut: '0',
-                c: 110015
-              },
-              t,
-              r: { Ra3: '0', BMu: '<Root/>', BMv: bmv, AFek: '1' },
-              act: '08',
-              MaxHlp: 200
-            };
-            const txt = await postJson(`${apiOrigin}/frm/BAS0237_CMP_ViewReport/BAS0237_CMP_ViewReport.svc/`, reqBody);
-            processResponseData('BAS0237_CMP_ViewReport', txt, JSON.stringify(reqBody));
+            await fetchReportSequence(job.f, bmv, '<Root/>');
           } catch (err) {
             console.warn('[Sarvestan] ViewReport fail', job.f, err);
           }
@@ -2730,18 +2749,9 @@
           Date.now() - (Number(cachedChart.fetchedAt) || 0) > 6 * 60 * 60 * 1000;
 
         if (needsChart && !userLoggedOut && !isManualLogoutLocked()) {
-          await delay(350);
+          await delay(150);
           try {
-            await navForm(uniChartCfg.curriculumForm, { ft: '1' });
-            const reqChart = {
-              rp: { ft: '1', f: uniChartCfg.curriculumForm, seq: String(seqNum++), subfrm: '0', sid, ct: '', sp: '{"UsrType":"0","TrmType":"2"}', ut: '0', c: 110015 },
-              t,
-              r: { Ra3: '0', BMu: '<Root/>', BMv: uniChartCfg.curriculumBmv, AFek: '1' },
-              act: '08',
-              MaxHlp: 200
-            };
-            const txtChart = await postJson(`${apiOrigin}/frm/BAS0237_CMP_ViewReport/BAS0237_CMP_ViewReport.svc/`, reqChart);
-            processResponseData('BAS0237_CMP_ViewReport', txtChart, JSON.stringify(reqChart));
+            await fetchReportSequence(uniChartCfg.curriculumForm, uniChartCfg.curriculumBmv, '<Root/>');
           } catch (err) {
             console.warn('[Sarvestan] ' + uniChartCfg.curriculumForm + ' fail', err);
           }
@@ -2754,23 +2764,34 @@
             cachedPrereq.sourceReport !== uniChartCfg.prereqForm ||
             Date.now() - (Number(cachedPrereq.fetchedAt) || 0) > 6 * 60 * 60 * 1000;
           if (needsPrereq) {
-            await delay(350);
+            await delay(150);
             try {
-              await navForm(uniChartCfg.prereqForm, { ft: '1' });
-              const reqPrereq = {
-                rp: { ft: '1', f: uniChartCfg.prereqForm, seq: String(seqNum++), subfrm: '0', sid, ct: '', sp: '{"UsrType":"0","TrmType":"2"}', ut: '0', c: 110015 },
-                t,
-                r: { Ra3: '0', BMu: '<Root/>', BMv: uniChartCfg.prereqBmv, AFek: '1' },
-                act: '08',
-                MaxHlp: 200
-              };
-              const txtPrereq = await postJson(`${apiOrigin}/frm/BAS0237_CMP_ViewReport/BAS0237_CMP_ViewReport.svc/`, reqPrereq);
-              processResponseData('BAS0237_CMP_ViewReport', txtPrereq, JSON.stringify(reqPrereq));
+              await fetchReportSequence(uniChartCfg.prereqForm, uniChartCfg.prereqBmv, '<Root/>');
             } catch (err) {
               console.warn('[Sarvestan] ' + uniChartCfg.prereqForm + ' fail', err);
             }
           }
         }
+
+        window.__SARVESTAN_REFRESH_CURRICULUM_FN__ = async () => {
+          if (userLoggedOut || isManualLogoutLocked()) return false;
+          try {
+            await fetchReportSequence(uniChartCfg.curriculumForm, uniChartCfg.curriculumBmv, '<Root/>');
+            if (uniChartCfg.prereqForm) {
+              await delay(150);
+              await fetchReportSequence(uniChartCfg.prereqForm, uniChartCfg.prereqBmv, '<Root/>');
+            } else {
+              const effChart = capturedReport284 || safeReadLocalJson('sarvestan_live_curriculum_report');
+              const effCourses = capturedCoursesList.length ? capturedCoursesList : (safeReadLocalJson('sarvestan_live_courses') || []);
+              const reqFacs = extractRequiredFacultiesInterceptor(effChart, effCourses);
+              if (reqFacs.length > 0) await fetchReport107ForFaculties(reqFacs);
+            }
+            return true;
+          } catch (e) {
+            console.warn('[Sarvestan] refresh curriculum fail', e);
+            return false;
+          }
+        };
 
         if (!uniChartCfg.prereqForm) {
           const effective284 = capturedReport284 || safeReadLocalJson('sarvestan_live_curriculum_report');
@@ -2860,8 +2881,16 @@
 
   // از contentScript (ISOLATED) با postMessage
   window.addEventListener('message', (event) => {
-    if (event.data && event.data.action === 'SARVESTAN_FORCE_SYNC_CMD') {
+    if (!event.data) return;
+    if (event.data.action === 'SARVESTAN_FORCE_SYNC_CMD') {
       window.__SARVESTAN_FORCE_SYNC__();
+    } else if (event.data.action === 'SARVESTAN_REFRESH_CURRICULUM') {
+      if (typeof window.__SARVESTAN_REFRESH_CURRICULUM_FN__ === 'function') {
+        window.__SARVESTAN_REFRESH_CURRICULUM_FN__();
+      } else {
+        hasSynced = false;
+        triggerProactiveSync();
+      }
     }
   });
 

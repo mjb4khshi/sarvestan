@@ -269,6 +269,41 @@ export async function requestReport107Sync(facultyCodes = [], { force = false } 
   });
 }
 
+export async function requestCurriculumRefresh() {
+  if (isBehestanOverlay() && typeof window !== 'undefined') {
+    try {
+      window.parent.postMessage({ action: 'SARVESTAN_REFRESH_CURRICULUM' }, '*');
+      return { ok: true, overlay: true };
+    } catch {}
+  }
+  if (typeof chrome === 'undefined' || !chrome.tabs?.query) {
+    return { ok: false, reason: 'no-extension-runtime' };
+  }
+  return new Promise((resolve) => {
+    chrome.tabs.query({ url: UNIVERSITY_PATTERNS }, async (tabs) => {
+      if (!tabs || tabs.length === 0) {
+        resolve({ ok: false, error: 'NO_TABS_FOUND' });
+        return;
+      }
+      let dispatched = 0;
+      for (const tab of tabs) {
+        if (!tab.id) continue;
+        await new Promise((resTab) => {
+          try {
+            chrome.tabs.sendMessage(tab.id, { action: 'SARVESTAN_REFRESH_CURRICULUM' }, (resp) => {
+              if (!chrome.runtime.lastError && resp?.status) dispatched++;
+              resTab();
+            });
+          } catch {
+            resTab();
+          }
+        });
+      }
+      resolve({ ok: dispatched > 0, dispatched });
+    });
+  });
+}
+
 /**
  * ورود دادهٔ ترم‌محور (schedule/exams) از بستر افزونه با همان منطق اندروید:
  * به‌جای بازنویسی خام، از موتور استور عبور می‌کند تا ویرایش‌های دستی کاربر
@@ -642,14 +677,23 @@ export async function getStorageInventory() {
     detail: fin && typeof fin === 'object' ? (fin.totalDebtToman != null ? `${Number(fin.totalDebtToman).toLocaleString('fa-IR')} تومان` : 'دارد') : 'خالی',
   });
 
+  const uniId = getSelectedUniversity();
+  const chartCodeFa = uniId === 'sbu' ? '۲۷۲' : uniId === 'ut' ? '۱۲۷۲' : '۲۸۴';
+  const prereqCodeFa = uniId === 'sbu' ? '۲۷۱' : uniId === 'ut' ? '۱۲۲۵' : '۱۰۷';
+
   const extraRows = [
     ['sarvestan_live_workflows', 'گردش‌کارها', (v) => (Array.isArray(v) ? `${v.length} مورد` : null)],
     ['sarvestan_live_curriculum_stats', 'آمار واحدها (F1814)', () => 'دارد'],
-    ['sarvestan_live_curriculum_report', 'چارت رسمی (۲۸۴)', (v) => (v?.categories?.length ? `${v.categories.length} سرفصل` : 'قدیمی')],
-    ['sarvestan_live_report107_index', 'قوانین پیش‌نیاز (۱۰۷)', (v) => {
-      const facs = Object.keys(v?.faculties || {});
-      return facs.length ? `${facs.length} دانشکده (${facs.join('، ')})` : null;
-    }],
+    ['sarvestan_live_curriculum_report', `چارت رسمی (${chartCodeFa})`, (v) => (v?.categories?.length ? `${v.categories.length} سرفصل` : 'قدیمی')],
+    ...(uniId === 'sbu' || uniId === 'ut'
+      ? [['sarvestan_live_prereq_graph', `گراف پیش‌نیاز (${prereqCodeFa})`, (v) => {
+          const count = Object.keys(v?.byCode || {}).length;
+          return count ? `${count} درس` : null;
+        }]]
+      : [['sarvestan_live_report107_index', `قوانین پیش‌نیاز (${prereqCodeFa})`, (v) => {
+          const facs = Object.keys(v?.faculties || {});
+          return facs.length ? `${facs.length} دانشکده (${facs.join('، ')})` : null;
+        }]]),
     ['sarvestan_live_announcements', 'اطلاعیه‌ها', (v) => (Array.isArray(v) ? `${v.length} مورد` : null)],
     ['sarvestan_live_reg77', 'گزارش ۷۷', () => 'دارد'],
   ];
