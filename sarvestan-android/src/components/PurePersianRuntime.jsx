@@ -39,7 +39,7 @@ export default function PurePersianRuntime() {
       if (!parent || isSkippedElement(parent)) return;
 
       const cur = node.nodeValue || '';
-      if (!cur.trim()) return;
+      if (!cur.trim() || !/[A-Za-z\u0600-\u06FF]/.test(cur)) return;
 
       const lastApplied = purifiedTextCache.get(node);
       if (lastApplied !== cur) {

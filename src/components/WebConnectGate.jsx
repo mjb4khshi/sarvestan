@@ -52,7 +52,9 @@ export default function WebConnectGate({ onDataLoaded }) {
   };
 
   // If already logged in with live data, don't show gate
-  if (live || profile?.isLoggedIn) return null;
+  const isDismissed = Boolean(live || profile?.isLoggedIn);
+  useBodyScrollLock(!isDismissed);
+  if (isDismissed) return null;
 
   const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -75,7 +77,6 @@ export default function WebConnectGate({ onDataLoaded }) {
     }
   };
 
-  useBodyScrollLock(true);
   if (typeof document === 'undefined') return null;
 
   return createPortal(

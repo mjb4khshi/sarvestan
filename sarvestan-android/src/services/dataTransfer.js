@@ -95,15 +95,17 @@ export function exportSnapshotBundle({ shrinkPhoto = false } = {}) {
     try {
       const rep284 = bundle.data.sarvestan_live_curriculum_report;
       const raw107 = bundle.data[REPORT_107_INDEX_KEY];
-      if (rep284 && raw107) {
+      const rawPrereq = bundle.data.sarvestan_live_prereq_graph;
+      if (rep284 && (raw107 || rawPrereq)) {
         const uniId =
-          raw107.universityId ||
+          raw107?.universityId ||
           bundle.data.sarvestan_selected_university ||
           bundle.data.sarvestan_live_profile?.university ||
           'kntu';
         const canon = adaptBehestan2ToCanonical({
           curriculumReport: rep284,
           report107Index: raw107,
+          prereqGraph: rawPrereq,
           profile: bundle.data.sarvestan_live_profile || {},
           universityId: uniId,
         });
@@ -126,6 +128,7 @@ export function exportSnapshotBundle({ shrinkPhoto = false } = {}) {
       }
     } catch {}
     delete bundle.data[REPORT_107_INDEX_KEY];
+    delete bundle.data.sarvestan_live_prereq_graph;
   }
 
   return bundle;
@@ -141,6 +144,14 @@ export async function shrinkBase64Photo(rawBase64, { maxDim = 96, quality = 0.45
   if (typeof document === 'undefined') return rawBase64;
 
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (v) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(v);
+    };
+    const timer = setTimeout(() => finish(null), 1500);
     try {
       const img = new Image();
       img.crossOrigin = 'anonymous';
@@ -156,7 +167,7 @@ export async function shrinkBase64Photo(rawBase64, { maxDim = 96, quality = 0.45
           canvas.width = dw;
           canvas.height = dh;
           const ctx = canvas.getContext('2d');
-          if (!ctx) return resolve(rawBase64);
+          if (!ctx) return finish(null);
 
           ctx.drawImage(img, 0, 0, dw, dh);
 
@@ -165,15 +176,15 @@ export async function shrinkBase64Photo(rawBase64, { maxDim = 96, quality = 0.45
           if (!out || !out.startsWith('data:image/webp') || out.length >= rawBase64.length) {
             out = canvas.toDataURL('image/jpeg', quality);
           }
-          resolve(out && out.length < rawBase64.length ? out : rawBase64);
+          finish(out && out.length < rawBase64.length ? out : rawBase64);
         } catch {
-          resolve(rawBase64);
+          finish(null);
         }
       };
-      img.onerror = () => resolve(rawBase64);
+      img.onerror = () => finish(null);
       img.src = rawBase64;
     } catch {
-      resolve(rawBase64);
+      finish(null);
     }
   });
 }
@@ -182,26 +193,23 @@ export async function shrinkBase64Photo(rawBase64, { maxDim = 96, quality = 0.45
  * Creates a clean snapshot bundle asynchronously, with high-efficiency photo thumbnail compression
  */
 export async function exportSnapshotBundleAsync({ shrinkPhoto = false } = {}) {
-  const bundle = exportSnapshotBundle({ shrinkPhoto: false });
-  if (shrinkPhoto) {
-    if (bundle.data.sarvestan_live_profile?.photo) {
-      bundle.data.sarvestan_live_profile = { ...bundle.data.sarvestan_live_profile };
-      try {
-        const shrunk = await shrinkBase64Photo(bundle.data.sarvestan_live_profile.photo, { maxDim: 96, quality: 0.45 });
+  if (!shrinkPhoto) {
+    return exportSnapshotBundle({ shrinkPhoto: false });
+  }
+  let rawPhoto = null;
+  try {
+    const rawProf = localStorage.getItem('sarvestan_live_profile');
+    rawPhoto = rawProf ? JSON.parse(rawProf)?.photo : null;
+  } catch {}
+  const bundle = exportSnapshotBundle({ shrinkPhoto: true });
+  if (rawPhoto && bundle.data.sarvestan_live_profile) {
+    try {
+      const shrunk = await shrinkBase64Photo(rawPhoto, { maxDim: 96, quality: 0.45 });
+      if (shrunk) {
         bundle.data.sarvestan_live_profile.photo = shrunk;
-        bundle.data.sarvestan_live_profile.photoLight = true;
-      } catch {
-        delete bundle.data.sarvestan_live_profile.photo;
-        bundle.data.sarvestan_live_profile.photoLight = true;
       }
-    }
-    // Delete bulky server-side workflows (not needed for schedule/grades/dashboard)
-    delete bundle.data.sarvestan_live_workflows;
-
-    // Preserve essential course fields for grades, GPA simulator, colors, and TA/status accuracy
-    if (Array.isArray(bundle.data.sarvestan_live_courses)) {
-      bundle.data.sarvestan_live_courses = shrinkCoursesForQr(bundle.data.sarvestan_live_courses);
-    }
+      bundle.data.sarvestan_live_profile.photoLight = true;
+    } catch {}
   }
   return bundle;
 }

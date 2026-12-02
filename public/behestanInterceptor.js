@@ -2529,26 +2529,14 @@
 
         // ۱. فعال‌سازی نشست میزکار بهستان (فرم ۱۱۱۳۰)
         await navForm('11130');
-        await delay(250);
+        await delay(80);
 
-        // ۲. گزارش‌های ViewReport با توالی مرورگر (با تشخیص پویای دو ترم اخیر، بدون هاردکد):
         const [curTermId, prevTermId] = estimateInterceptorTermIds();
-        const viewReports = [
-          { f: '88', term: null },
-          { f: '77', term: curTermId },
-          { f: '78', term: curTermId },
-          { f: '428', term: curTermId },
-          { f: '78', term: prevTermId },
-          { f: '88', term: prevTermId },
-          { f: '77', term: prevTermId },
-          { f: '428', term: prevTermId },
-        ];
-
         let seqNum = 800000010;
-        for (const job of viewReports) {
-          if (userLoggedOut || isManualLogoutLocked()) return;
-          await delay(350);
 
+        async function runViewReportJob(job) {
+          if (userLoggedOut || isManualLogoutLocked()) return;
+          await delay(90);
           try {
             await navForm(job.f, { ft: '1' });
             if (isAutOrSbu) {
@@ -2587,11 +2575,20 @@
           }
         }
 
+        // ۲. فاز فوری: ثبت‌نام (۸۸)، اساتید و واحدها (۷۷) و برنامه هفتگی (۷۸) ترم جاری
+        for (const job of [
+          { f: '88', term: null },
+          { f: '77', term: curTermId },
+          { f: '78', term: curTermId },
+        ]) {
+          await runViewReportJob(job);
+        }
+
         // ۳. فرم‌های جامع دانشجو، کارنامه، نمرات و مشخصات
         const activeStd = sessionCache.studentId || effectiveStd || getStudentId();
         if (activeStd) {
-          // الف) جامع دانشجو (F1825: کارنامه، معدل، نمرات و مالی) با توالی کامل مرورگر
-          await delay(350);
+          // الف) جامع دانشجو (F1825: کارنامه، معدل، نمرات و مالی) — بلافاصله بعد از برنامه
+          await delay(90);
           try {
             await navForm('11147');
             await postJson(`${apiOrigin}/frm/F1825_PROCESS_STDTOTALINFO_BEH/F1825_PROCESS_STDTOTALINFO_BEH.svc/`, {
@@ -2612,8 +2609,19 @@
             console.warn('[Sarvestan] F1825 fail', err);
           }
 
+          // امتحانات ترم جاری + سوابق ترم قبلی (در پس‌زمینه پس از لود برنامه و نمرات)
+          for (const job of [
+            { f: '428', term: curTermId },
+            { f: '78', term: prevTermId },
+            { f: '88', term: prevTermId },
+            { f: '77', term: prevTermId },
+            { f: '428', term: prevTermId },
+          ]) {
+            await runViewReportJob(job);
+          }
+
           // ب) عکس پرسنلی (F1809)
-          await delay(350);
+          await delay(100);
           try {
             await navForm('11141');
             const txt2 = await postJson(`${apiOrigin}/frm/F1809_PROCESS_STD_Personally_BH/F1809_PROCESS_STD_Personally_BH.svc/`, {
@@ -2788,7 +2796,7 @@
   }
 
   // تلاش برای همگام‌سازی سریع و مجدد
-  setTimeout(triggerProactiveSync, 1500);
+  setTimeout(triggerProactiveSync, 350);
   setTimeout(triggerProactiveSync, 5000);
   setTimeout(triggerProactiveSync, 12000);
   if (document.readyState === 'loading') {

@@ -7,6 +7,7 @@ import {
   getSnapshot,
   setScheduleForTerm,
   setExamsForTerm,
+  enrichScheduleFromReport77,
   asTermMap,
 } from './behestan/store';
 import { applyManualSession, getSelectedUniversity, getUniversityOrigin } from './behestan/session';
@@ -316,6 +317,9 @@ async function syncFromChromeStorage() {
         if (key === STORAGE_KEYS.schedule || key === STORAGE_KEYS.exams) return;
         if (all[key] !== undefined) {
           let val = typeof all[key] === 'string' ? all[key] : JSON.stringify(all[key]);
+          if (key === STORAGE_KEYS.reg77 && change.newValue?.courses?.length) {
+            enrichScheduleFromReport77(change.newValue.termId || '', change.newValue.courses);
+          }
           if (key === STORAGE_KEYS.profile) {
             // ضدعفونی پروفایل — زبالهٔ عددی (major:'16' و...) از استور نمی‌تواند به داشبورد برگردد
             val = JSON.stringify(sanitizeIdentityObject(safeParse(val)));
@@ -361,8 +365,11 @@ async function syncFromChromeStorage() {
 /**
  * مقداردهی اولیه لیسنرهای افزونه
  */
+let bridgeInitialized = false;
+
 export function initExtensionBridge() {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || bridgeInitialized) return;
+  bridgeInitialized = true;
 
   // ۰. آزادسازیِ یک‌بارهٔ شناسنامهٔ قفل‌شدهٔ پیشین (v2 — بعد از حذف major عددی «16») — مقادیر منبع‌غلت
   // (اسم دانشگاه به‌عنوان دانشکده، مقطع هاردکد، وضعیت/معدل/واحد ناقص) خالی می‌شوند تا از منبع درست بگیرند
@@ -476,7 +483,15 @@ export function initExtensionBridge() {
             const mapShape = (!termShape && payload && typeof payload === 'object' && !Array.isArray(payload.courses))
               ? payload
               : null;
-            if (termShape || mapShape) applyTermWise('schedule', termShape || mapShape);
+            if (termShape || mapShape) {
+              applyTermWise('schedule', termShape || mapShape);
+              try {
+                const r77 = JSON.parse(localStorage.getItem(STORAGE_KEYS.reg77) || 'null');
+                if (r77?.courses?.length) {
+                  enrichScheduleFromReport77(r77.termId || payload?.termId || '', r77.courses);
+                }
+              } catch {}
+            }
           } else if (dataType === 'exams') {
             const termShape = payload?.termId ? { [payload.termId]: payload.exams || [] } : null;
             const mapShape = (!termShape && payload && typeof payload === 'object' && !Array.isArray(payload.exams))
@@ -489,6 +504,9 @@ export function initExtensionBridge() {
             localStorage.setItem(key, json);
             if (key === STORAGE_KEYS.report107Index && payload?.faculties && Object.keys(payload.faculties).length) {
               try { localStorage.removeItem('sarvestan_qr_resolved_rules'); } catch {}
+            }
+            if (key === STORAGE_KEYS.reg77 && payload?.courses?.length) {
+              enrichScheduleFromReport77(payload.termId || '', payload.courses);
             }
           }
           notifyStoreChange();
@@ -519,6 +537,9 @@ export function initExtensionBridge() {
           if (localStorage.getItem(key) === val) continue; // بی‌تغییر — هیچ اقدامی
           localStorage.setItem(key, val);
           changed = true;
+          if (key === STORAGE_KEYS.reg77 && change.newValue?.courses?.length) {
+            enrichScheduleFromReport77(change.newValue.termId || '', change.newValue.courses);
+          }
           if (key === STORAGE_KEYS.profile) {
             const p = change.newValue;
             if (p && (p.isLoggedIn || p.studentId)) {
