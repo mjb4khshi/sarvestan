@@ -253,13 +253,22 @@ export function parseReport284Curriculum(outpar) {
   const num = (v) => {
     if (v === null || v === undefined) return null;
     const s = toAsciiDigits(String(v)).trim();
+    const minM = s.match(/حداقل\s*[:\-]?\s*(\d+(?:\.\d+)?)/);
+    if (minM) {
+      const nMin = parseFloat(minM[1]);
+      if (Number.isFinite(nMin)) return nMin;
+    }
     const rangeM = s.match(/(\d+(?:\.\d+)?)\s*(?:-|–|—|\/|تا|الی)\s*(\d+(?:\.\d+)?)/);
     if (rangeM) {
       const n1 = parseFloat(rangeM[1]);
       if (Number.isFinite(n1)) return n1;
     }
-    const n = parseFloat(s.replace(/[^\d.]/g, ''));
-    return Number.isFinite(n) ? n : null;
+    const firstNumM = s.match(/\d+(?:\.\d+)?/);
+    if (firstNumM) {
+      const n = parseFloat(firstNumM[0]);
+      return Number.isFinite(n) ? n : null;
+    }
+    return null;
   };
 
   const first = rows[0];
@@ -353,6 +362,22 @@ export function parseReport284Curriculum(outpar) {
     }
   }
 
+  const titleCounts = new Map();
+  for (const cat of result.categories) {
+    titleCounts.set(cat.title, (titleCounts.get(cat.title) || 0) + 1);
+  }
+  if ([...titleCounts.values()].some((cnt) => cnt > 1)) {
+    const seenIdx = new Map();
+    const toFa = (n) => String(n).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]);
+    for (const cat of result.categories) {
+      if ((titleCounts.get(cat.title) || 0) > 1) {
+        const idx = (seenIdx.get(cat.title) || 0) + 1;
+        seenIdx.set(cat.title, idx);
+        cat.title = `${cat.title} (${toFa(idx)})`;
+      }
+    }
+  }
+
   for (const cat of result.categories) {
     if (cat.isOutside) continue;
     const titleNorm = normalizePersianRuleText(cat.title);
@@ -363,6 +388,318 @@ export function parseReport284Curriculum(outpar) {
   }
 
   return result.categories.length ? result : null;
+}
+
+/**
+ * پارسر مشترک گزارش تطبیق دروس شهید بهشتی (۲۷۲) و دانشگاه تهران (۱۲۷۲)
+ * خروجی کاملاً هم‌شکل با parseReport284Curriculum تولید می‌کند.
+ */
+export function parseReport272Curriculum(outpar, formCode = '272') {
+  const bmT = String(outpar?.BMt || '');
+  if (!bmT || bmT.indexOf('<row') === -1) return null;
+  const rows = parseXmlGridRows(bmT);
+  if (!rows.length) return null;
+
+  const first = rows[0] || {};
+  const extractNum = (v) => {
+    if (v === null || v === undefined) return null;
+    const s = toAsciiDigits(String(v)).replace(/,/g, '.').trim();
+    const m = s.match(/\d+(?:\.\d+)?/);
+    return m ? parseFloat(m[0]) : null;
+  };
+  const extractAllNums = (v) => {
+    const s = toAsciiDigits(String(v || '')).replace(/\//g, '.');
+    return [...s.matchAll(/\d+(?:\.\d+)?/g)].map((m) => parseFloat(m[0])).filter(Number.isFinite);
+  };
+
+  const result = {
+    schemaVersion: 2,
+    sourceReport: String(formCode || '272'),
+    studentId: toAsciiDigits(cleanReportHtml(first.B1 || '')),
+    fullName: cleanReportHtml(first.B2 || ''),
+    advisor: cleanReportHtml(first.B4 || ''),
+    birthDate: null,
+    gpa: extractNum(first.L1),
+    passedUnits: extractNum(first.L2),
+    totalUnitsRequired: extractNum(first.L3),
+    programSignature: parseProgramSignatureL4(first?.L4),
+    categories: [],
+    officialEquivalences: [],
+    fetchedAt: Date.now(),
+  };
+
+  const seenEquivs = new Set();
+  let cur = null;
+
+  for (const row of rows) {
+    const html = row.C1 || '';
+    if (!html) continue;
+    const cells = [...html.matchAll(/<TD\b[^>]*>([\s\S]*?)<\/TD>/gi)].map((m) => cleanReportHtml(m[1]));
+    if (!cells.length) continue;
+
+    const joinedNorm = normalizePersianRuleText(cells.join(' '));
+
+    // ۱. ردیف جدول خلاصه پایانی گزارش (نباید به‌عنوان دسته یا درس ثبت شود)
+    if (
+      cells[0] &&
+      /نوع\s*درس/.test(normalizePersianRuleText(cells[0])) &&
+      cells[1] &&
+      /واحد\s*لازم/.test(normalizePersianRuleText(cells[1]))
+    ) {
+      continue;
+    }
+
+    // ۲. ردیف خلاصه کل واحدها: «واحد تطبیقی : 107 واحد از 136 واحد برنامه»
+    const totalSummaryM = joinedNorm.match(/واحد\s*تطبیقی\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*واحد\s*از\s*(\d+(?:\.\d+)?)/);
+    if (totalSummaryM) {
+      const pU = parseFloat(totalSummaryM[1]);
+      const tU = parseFloat(totalSummaryM[2]);
+      if (Number.isFinite(pU)) result.passedUnits = pU;
+      if (Number.isFinite(tU)) result.totalUnitsRequired = tU;
+      continue;
+    }
+
+    // ۳. ردیف مشخصات دانشجو (تاریخ تولد، معدل کل، واحد گذرانده، رشته، دانشکده...)
+    const isMetaRow =
+      !cur &&
+      (/تاریخ\s*تولد|معدل\s*کل|واحد\s*گذرانده/.test(joinedNorm) ||
+        (/رشته/.test(joinedNorm) && /دانشکده/.test(joinedNorm)));
+    if (isMetaRow) {
+      for (let i = 0; i < cells.length; i++) {
+        const cell = toAsciiDigits(cells[i] || '').trim();
+        const cellNorm = normalizePersianRuleText(cell);
+        if (/تاریخ\s*تولد/.test(cellNorm)) {
+          const inlineBday = cell.match(/(\d{2,4})[/.-](\d{1,2})[/.-](\d{1,2})/);
+          const nextBday = !inlineBday && cells[i + 1]
+            ? toAsciiDigits(cells[i + 1]).match(/(\d{2,4})[/.-](\d{1,2})[/.-](\d{1,2})/)
+            : null;
+          const bm = inlineBday || nextBday;
+          if (bm) {
+            result.birthDate = `${bm[1].padStart(4, '13')}/${bm[2].padStart(2, '0')}/${bm[3].padStart(2, '0')}`;
+          }
+        }
+        if (/معدل\s*کل/.test(cellNorm)) {
+          const val = cell.match(/(\d+(?:[./]\d+)?)/) || (cells[i + 1] || '').match(/(\d+(?:[./]\d+)?)/);
+          if (val) {
+            const g = parseFloat(toAsciiDigits(val[1]).replace('/', '.'));
+            if (Number.isFinite(g)) result.gpa = g;
+          }
+        }
+        if (/واحد\s*گذرانده/.test(cellNorm)) {
+          const val = cell.match(/(\d+(?:\.\d+)?)/) || (cells[i + 1] || '').match(/(\d+(?:\.\d+)?)/);
+          if (val) {
+            const pu = parseFloat(toAsciiDigits(val[1]));
+            if (Number.isFinite(pu) && result.passedUnits == null) result.passedUnits = pu;
+          }
+        }
+        if (/شماره\s*دانشجویی/.test(cellNorm) && !result.studentId) {
+          const sidM = (cell + ' ' + (cells[i + 1] || '')).match(/(\d{6,})/);
+          if (sidM) result.studentId = toAsciiDigits(sidM[1]);
+        }
+        if (/نام\s*و\s*نام\s*خانوادگی|^نام\s*[:\-]?$/.test(cellNorm) && !result.fullName) {
+          const inlineName = cell.replace(/.*[:\-]\s*/, '').trim();
+          const candidate = inlineName && !/نام/.test(inlineName) ? inlineName : (cells[i + 1] || '').trim();
+          if (candidate) result.fullName = cleanReportHtml(candidate);
+        }
+      }
+      continue;
+    }
+
+    // ۴. ردیف سرفصل دسته
+    const c1Norm = normalizePersianRuleText(cells[1] || '');
+    const c2Norm = normalizePersianRuleText(cells[2] || '');
+    if (/درس\s*از/.test(c1Norm) || /واحد\s*از/.test(c2Norm)) {
+      const title = normalizeReportCourseName(cells[0] || '');
+      const courseNums = extractAllNums(cells[1] || '');
+      const unitNums = extractAllNums(cells[2] || '');
+
+      const passedCourses = courseNums[0] ?? 0;
+      const minCourses = courseNums[1] ?? 0;
+      const maxCourses = courseNums[2] ?? minCourses;
+
+      const passedUnits = unitNums[0] ?? 0;
+      const minUnits = unitNums[1] ?? 0;
+      const maxUnits = unitNums[2] ?? minUnits;
+
+      cur = {
+        title,
+        minCourses,
+        maxCourses,
+        passedCourses,
+        minUnits,
+        maxUnits,
+        passedUnits,
+        isOutside: /خارج\s*از\s*برنامه|مازاد/.test(normalizePersianRuleText(title)),
+        isElectivePoolOnly: false,
+        courses: [],
+      };
+      result.categories.push(cur);
+      continue;
+    }
+
+    // ۵. ردیف درس
+    const code = extractCourseCodeDigits(cells[0] || '');
+    if (!code || !cur) continue;
+
+    const courseName = normalizeReportCourseName(cleanReportHtml(cells[1] || ''));
+    const units = extractNum(cells[2]) ?? 0;
+    const kind = normalizePersianRuleText(cells[3] || '');
+    const equivCode = extractCourseCodeDigits(cells[4] || '') || null;
+    const equivName = normalizeReportCourseName(cleanReportHtml(cells[5] || ''));
+    const takenUnits = extractNum(cells[6]);
+    const termAscii = toAsciiDigits(cells[7] || '').trim();
+    const rawCol8 = toAsciiDigits(cells[8] || '').trim();
+    const status = normalizePersianRuleText(rawCol8);
+    const gradeCandidate = rawCol8.replace(/\//g, '.');
+    const gradeNum = /^\d+(?:\.\d+)?$/.test(gradeCandidate) ? parseFloat(gradeCandidate) : NaN;
+    const isEquivalent = /معادل/.test(kind);
+    const isPassed =
+      /قبول|گذرانده/.test(status) ||
+      (Number.isFinite(gradeNum) && gradeNum >= 10) ||
+      (!!kind && /مصوب|معادل|گذرانده/.test(kind) && /^\d{4}$/.test(termAscii));
+
+    cur.courses.push({
+      code,
+      name: courseName,
+      units,
+      kind,
+      isEquivalent,
+      equivCode,
+      equivName,
+      takenUnits,
+      termId: /^\d{4}$/.test(termAscii) ? termAscii : null,
+      status,
+      grade: Number.isFinite(gradeNum) ? gradeNum : null,
+      isPassed,
+      type: normalizeReportCourseName(cells[9] || cur.title),
+    });
+
+    if (equivCode || (isEquivalent && equivName)) {
+      const eqKey = `${code}|${equivCode || ''}|${equivName || ''}`;
+      if (!seenEquivs.has(eqKey)) {
+        seenEquivs.add(eqKey);
+        result.officialEquivalences.push({
+          courseCode: code,
+          courseName,
+          equivCode,
+          equivName,
+          categoryTitle: cur.title,
+        });
+      }
+    }
+  }
+
+  // تمیزسازی دسته خالی تکراری در دانشگاه تهران (۱۲۷۲): «دروس عمومی» خالی کنار «دروس عمومی مشترک»
+  const hasSharedGeneralWithCourses = result.categories.some(
+    (c) => /دروس\s*عمومی\s*مشترک/.test(normalizePersianRuleText(c.title)) && c.courses.length > 0,
+  );
+  if (hasSharedGeneralWithCourses) {
+    result.categories = result.categories.filter((c) => {
+      if (normalizePersianRuleText(c.title) !== 'دروس عمومی') return true;
+      const isEmptyOrUnpassed =
+        c.courses.length === 0 || (c.passedUnits === 0 && c.courses.every((crs) => !crs.isPassed));
+      return !isEmptyOrUnpassed;
+    });
+  }
+
+  for (const cat of result.categories) {
+    if (cat.isOutside) continue;
+    const titleNorm = normalizePersianRuleText(cat.title);
+    const hasRequirements = (cat.minUnits || 0) > 0 || (cat.minCourses || 0) > 0;
+    if (cat.courses.length === 0 && (hasRequirements || /انتخابی|اختیاری/.test(titleNorm))) {
+      cat.isElectivePoolOnly = true;
+    }
+  }
+
+  return result.categories.length ? result : null;
+}
+
+/**
+ * پارسر مشترک برنامه پیشنهادی زنده بهشتی (۲۷۱) و دانشگاه تهران (۱۲۲۵)
+ * خروجی گراف زنده پیش‌نیاز، هم‌نیاز، بازکردن (unlocks)، معادل و متضاد را می‌سازد.
+ */
+export function parseLivePrereqProgram(outpar, formCode = '271') {
+  const bmT = String(outpar?.BMt || '');
+  if (!bmT || bmT.indexOf('<row') === -1) return null;
+  const rows = parseXmlGridRows(bmT);
+  if (!rows.length) return null;
+
+  const byCode = {};
+  const byName = {};
+
+  for (const row of rows) {
+    const code = extractCourseCodeDigits(row.C3 || '');
+    if (!code) continue;
+
+    const name = normalizeReportCourseName(cleanReportHtml(row.C4 || ''));
+    const theoryUnits = parseFloat(toAsciiDigits(row.C5 || '0')) || 0;
+    const pracUnits = parseFloat(toAsciiDigits(row.C6 || '0')) || 0;
+    const units = theoryUnits + pracUnits;
+    const type = cleanReportHtml(row.C7 || '');
+
+    const entry = byCode[code] || {
+      code,
+      name,
+      units,
+      type,
+      prereqs: [],
+      coreqs: [],
+      unlocks: [],
+      equivalences: [],
+      conflicts: [],
+    };
+    if (!entry.name && name) entry.name = name;
+    if (!entry.units && units) entry.units = units;
+    if (!entry.type && type) entry.type = type;
+
+    const c8Html = String(row.C8 || '');
+    if (c8Html) {
+      const trMatches = [...c8Html.matchAll(/<TR\b[^>]*>([\s\S]*?)<\/TR>/gi)];
+      for (const tr of trMatches) {
+        const tds = [...tr[1].matchAll(/<TD\b[^>]*>([\s\S]*?)<\/TD>/gi)].map((m) => cleanReportHtml(m[1]));
+        if (tds.length < 2) continue;
+        const relText = normalizePersianRuleText(tds[0]);
+        const targetAscii = toAsciiDigits(tds[1] || '');
+        const codeM = targetAscii.match(/(\d{5,})/);
+        if (!codeM) continue;
+        const targetCode = codeM[1];
+        const targetName = normalizeReportCourseName(
+          targetAscii.replace(codeM[0], '').replace(/^[\s\-–—:]+/, '').trim(),
+        );
+        const targetObj = { code: targetCode, name: targetName };
+
+        let bucket = null;
+        if (/پیش\s*نیاز|پيش\s*نياز/.test(relText)) bucket = entry.prereqs;
+        else if (/هم\s*نیاز|هم\s*نياز/.test(relText)) bucket = entry.coreqs;
+        else if (/معادل/.test(relText)) bucket = entry.equivalences;
+        else if (/متضاد/.test(relText)) bucket = entry.conflicts;
+
+        if (bucket && !bucket.some((x) => x.code === targetCode)) {
+          bucket.push(targetObj);
+        }
+      }
+    }
+
+    byCode[code] = entry;
+    if (name) byName[name] = code;
+  }
+
+  // ساخت گراف معکوس unlocks
+  for (const course of Object.values(byCode)) {
+    for (const pre of course.prereqs) {
+      const parent = byCode[pre.code];
+      if (parent && !parent.unlocks.some((u) => u.code === course.code)) {
+        parent.unlocks.push({ code: course.code, name: course.name });
+      }
+    }
+  }
+
+  return {
+    sourceReport: String(formCode || '271'),
+    byCode,
+    byName,
+    fetchedAt: Date.now(),
+  };
 }
 
 /**

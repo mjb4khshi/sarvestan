@@ -4,6 +4,7 @@
  */
 
 import {
+  REQUIREMENT_MODE,
   extractDigitsCode,
   normCanonicalText,
   toAsciiDigits,
@@ -205,11 +206,95 @@ export function adaptBlueprint({ curriculumReport = null, curriculumStats = null
   };
 }
 
+function buildCatalogFromLivePrereqGraph(prereqGraph, curriculumReport = null) {
+  if (!prereqGraph?.byCode || typeof prereqGraph.byCode !== 'object') return null;
+  const entries = Object.entries(prereqGraph.byCode);
+  if (!entries.length) return null;
+
+  const universalScope = {
+    raw: '0_0_000000',
+    level: '0',
+    shift: '0',
+    programCode: '000000',
+    entryTerm: 0,
+    applyTerm: 0,
+  };
+  const makeRule = (relType, targetsList, isCoreq = false) => ({
+    relType,
+    scope: universalScope,
+    isExplicitNone: false,
+    strictNoWaiver: false,
+    targets: (targetsList || [])
+      .map((target) => ({
+        code: extractDigitsCode(target?.code),
+        name: target?.name || '',
+        mode: isCoreq ? REQUIREMENT_MODE.COREQ : REQUIREMENT_MODE.PASS_REQUIRED,
+      }))
+      .filter((t) => t.code),
+  });
+
+  const mergedCourses = {};
+  for (const [rawCode, node] of entries) {
+    const code = extractDigitsCode(node?.code || rawCode);
+    if (!code) continue;
+    const rules = [];
+    if (node?.prereqs?.length) {
+      const r = makeRule('prereq', node.prereqs, false);
+      if (r.targets.length) rules.push(r);
+    }
+    if (node?.coreqs?.length) {
+      const r = makeRule('coreq', node.coreqs, true);
+      if (r.targets.length) rules.push(r);
+    }
+    if (node?.equivalences?.length) {
+      const r = makeRule('equiv', node.equivalences, false);
+      if (r.targets.length) rules.push(r);
+    }
+    if (node?.conflicts?.length) {
+      const r = makeRule('conflict', node.conflicts, false);
+      if (r.targets.length) rules.push(r);
+    }
+    mergedCourses[code] = {
+      code,
+      name: node?.name || '',
+      units: Number(node?.units) || 0,
+      courseType: node?.type || '',
+      isElectiveCandidate: /انتخابی|اختیاری/.test(normCanonicalText(node?.type || '')),
+      rules,
+    };
+  }
+
+  // Fallback تطبیق نام از byName برای دروس چارت که کد متفاوتی دارند
+  if (prereqGraph.byName && curriculumReport?.categories) {
+    const normByName = new Map();
+    for (const [k, mappedCode] of Object.entries(prereqGraph.byName)) {
+      const nk = normCanonicalText(k);
+      if (nk && mergedCourses[extractDigitsCode(mappedCode)]) {
+        normByName.set(nk, extractDigitsCode(mappedCode));
+      }
+    }
+    for (const cat of curriculumReport.categories) {
+      for (const c of cat?.courses || []) {
+        const cc = extractDigitsCode(c?.code);
+        if (!cc || mergedCourses[cc]) continue;
+        const matchedCode = normByName.get(normCanonicalText(c?.name || ''));
+        if (matchedCode && mergedCourses[matchedCode]) {
+          mergedCourses[cc] = { ...mergedCourses[matchedCode], code: cc };
+        }
+      }
+    }
+  }
+
+  return mergedCourses;
+}
+
 /**
- * تبدیل ایندکس ۱۰۷ یا اسنپ‌شات QR به CanonicalRuleCatalog
+ * تبدیل ایندکس ۱۰۷، گراف زنده (۲۷۱/۱۲۲۵) یا اسنپ‌شات QR به CanonicalRuleCatalog
  */
 export function adaptRuleCatalog({
   report107Index = null,
+  prereqGraph = null,
+  curriculumReport = null,
   qrResolvedRules = null,
   requiredFaculties = [],
   universityId = 'kntu',
@@ -245,6 +330,17 @@ export function adaptRuleCatalog({
       missingScopes,
       fetchedAt: maxFetchedAt || null,
       courses: mergedCourses,
+    };
+  }
+
+  const liveCourses = buildCatalogFromLivePrereqGraph(prereqGraph, curriculumReport);
+  if (liveCourses) {
+    return {
+      mode: 'full_catalog',
+      fetchedScopes: ['live_prereq'],
+      missingScopes: [],
+      fetchedAt: prereqGraph?.fetchedAt || null,
+      courses: liveCourses,
     };
   }
 
@@ -447,6 +543,7 @@ export function adaptTranscriptHistory({ courses = [], reg77 = null, schedule = 
 export function adaptBehestan2ToCanonical({
   curriculumReport = null,
   report107Index = null,
+  prereqGraph = null,
   qrResolvedRules = null,
   courses = [],
   reg77 = null,
@@ -473,6 +570,8 @@ export function adaptBehestan2ToCanonical({
 
   const catalog = adaptRuleCatalog({
     report107Index,
+    prereqGraph,
+    curriculumReport,
     qrResolvedRules,
     requiredFaculties: requiredScopes,
     universityId,

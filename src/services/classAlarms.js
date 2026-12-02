@@ -1562,10 +1562,15 @@ export async function scheduleSpecialDayReminders() {
     if (bday?.month && bday?.day) {
       const bdayDate = getNextGregorianForJalali(bday.month, bday.day, 9, 0);
       if (bdayDate) {
+        let firstName = '';
+        try {
+          const p = JSON.parse(localStorage.getItem('sarvestan_live_profile') || 'null');
+          firstName = String(p?.firstName || '').trim();
+        } catch {}
         items.push({
           id: 48002,
           triggerAtMs: bdayDate.getTime(),
-          title: 'تولدت مبارک!',
+          title: firstName ? `تولدت مبارک ${firstName}!` : 'تولدت مبارک!',
           body: 'سروستان تولدت را تبریک می‌گوید. سالی پر از موفقیت در پیش داشته باشی!',
           url: null,
           kind: 'celebration',

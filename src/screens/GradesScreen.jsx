@@ -1,4 +1,4 @@
-import { memo, useState, useMemo, useEffect } from 'react';
+import { memo, useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Award,
@@ -58,6 +58,20 @@ function GradesScreen({ onNavigate }) {
     () => TERMS.find((t) => t.id === selectedTermId) || TERMS[0],
     [selectedTermId, TERMS],
   );
+  const termTrackRef = useRef(null);
+  const [termPill, setTermPill] = useState({ left: 0, width: 0, ready: false });
+
+  useLayoutEffect(() => {
+    const track = termTrackRef.current;
+    if (!track) return;
+    const activeBtn = track.querySelector('[data-active="true"]');
+    if (!activeBtn) return;
+    setTermPill({
+      left: activeBtn.offsetLeft,
+      width: activeBtn.offsetWidth,
+      ready: true,
+    });
+  }, [selectedTermId, TERMS.length]);
 
   // آیا ترم انتخاب‌شده آخرین ترم جاری است؟
   const isLatestTerm = selectedTermId === TERMS[0]?.id;
@@ -275,18 +289,31 @@ function GradesScreen({ onNavigate }) {
           </span>
         </div>
 
-        {/* محفظه ثابت لبه‌گرد بیرونی با اسکرول داخلی عناصر و پیل متحرک */}
+        {/* محفظه ثابت لبه‌گرد بیرونی با اسکرول داخلی عناصر و پیل متحرک GPU */}
         <div className="w-full p-1 rounded-2xl bg-base-content/5 border border-base-content/10 overflow-x-auto no-scrollbar" data-no-swipe>
-          <div className="inline-flex gap-1.5 min-w-full">
+          <div ref={termTrackRef} className="relative inline-flex gap-1.5 min-w-full">
+            {termPill.ready && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0 bottom-0 left-0 z-0 rounded-xl bg-primary shadow-sm transition-[transform,width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                style={{
+                  width: `${termPill.width}px`,
+                  transform: `translate3d(${termPill.left}px, 0, 0)`,
+                }}
+              />
+            )}
             {TERMS.map((t) => {
               const isSelected = selectedTermId === t.id;
               return (
                 <button
                   key={t.id}
                   type="button"
+                  data-active={isSelected ? 'true' : 'false'}
                   onClick={() => setSelectedTermId(t.id)}
-                  className={`relative py-2 px-3.5 rounded-xl text-center transition-colors select-none outline-none shrink-0 flex-1 min-w-[96px] ${
-                    isSelected ? 'bg-primary text-primary-content font-bold shadow-sm' : 'text-neutral hover:text-base-content'
+                  className={`relative z-10 py-2 px-3.5 rounded-xl text-center transition-colors select-none outline-none shrink-0 flex-1 min-w-[96px] ${
+                    isSelected
+                      ? `${termPill.ready ? '' : 'bg-primary shadow-sm '}text-primary-content font-bold`
+                      : 'text-neutral hover:text-base-content'
                   }`}
                 >
                   <span className="relative z-10 block whitespace-nowrap">

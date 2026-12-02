@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   X,
   Copy,
@@ -66,6 +67,7 @@ const CONSULTATION_MODES = [
 ];
 
 export default function AiAdvisorPromptModal({ isOpen, onClose }) {
+  useBodyScrollLock(Boolean(isOpen));
   const [selectedMode, setSelectedMode] = useState('exam_prep');
   const [isModeDropdownOpen, setIsModeDropdownOpen] = useState(false);
   const [hidePrivacyInfo, setHidePrivacyInfo] = useState(false);
@@ -336,11 +338,13 @@ ${hidePrivacyInfo ? '- هویت: دانشجو (نام و شماره دانشجو
         snap?.curriculumReport,
         {
           report107Index: snap?.report107Index,
+          prereqGraph: snap?.prereqGraph,
           qrResolvedRules: snap?.qrResolvedRules,
           reg77: snap?.reg77,
           schedule: snap?.schedule,
           curriculumOverrides: snap?.curriculumOverrides,
         },
+        snap?.prereqGraph,
       );
       if (openTasks.length > 0 || curState?.totalCredits > 0) {
         p += `\n---\n\n### ۶. وضعیت تکالیف پلنر و پیشرفت چارت\n`;

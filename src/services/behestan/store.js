@@ -28,6 +28,7 @@ const KEYS = {
   ANNOUNCEMENTS: 'sarvestan_live_announcements',
   CURRICULUM: 'sarvestan_live_curriculum_stats',
   CURRICULUM_REPORT: 'sarvestan_live_curriculum_report',
+  PREREQ_GRAPH: 'sarvestan_live_prereq_graph',
   REPORT_107_INDEX: REPORT_107_INDEX_KEY,
   QR_RESOLVED_RULES: QR_RESOLVED_RULES_KEY,
   CURRICULUM_OVERRIDES: CURRICULUM_OVERRIDES_KEY,
@@ -213,6 +214,7 @@ function buildCacheFromStorage() {
     announcements: read(KEYS.ANNOUNCEMENTS, []),
     curriculumStats: read(KEYS.CURRICULUM, null),
     curriculumReport: read(KEYS.CURRICULUM_REPORT, null),
+    prereqGraph: read(KEYS.PREREQ_GRAPH, null),
     report107Index: read(KEYS.REPORT_107_INDEX, null),
     qrResolvedRules: read(KEYS.QR_RESOLVED_RULES, null),
     curriculumOverrides: read(KEYS.CURRICULUM_OVERRIDES, null),
@@ -319,6 +321,10 @@ export function updatePart(partial) {
   if (partial.announcements) persist(KEYS.ANNOUNCEMENTS, cache.announcements);
   if (partial.curriculumStats) persist(KEYS.CURRICULUM, cache.curriculumStats);
   if (partial.curriculumReport) persist(KEYS.CURRICULUM_REPORT, cache.curriculumReport);
+  if (partial.prereqGraph !== undefined) {
+    if (cache.prereqGraph) persist(KEYS.PREREQ_GRAPH, cache.prereqGraph);
+    else { try { localStorage.removeItem(KEYS.PREREQ_GRAPH); } catch {} }
+  }
   if (partial.report107Index !== undefined) {
     if (cache.report107Index) persist(KEYS.REPORT_107_INDEX, cache.report107Index);
     else { try { localStorage.removeItem(KEYS.REPORT_107_INDEX); } catch {} }
@@ -1511,6 +1517,7 @@ export function clearLiveData() {
     announcements: [],
     curriculumStats: null,
     curriculumReport: null,
+    prereqGraph: null,
     report107Index: null,
     qrResolvedRules: null,
     curriculumOverrides: null,

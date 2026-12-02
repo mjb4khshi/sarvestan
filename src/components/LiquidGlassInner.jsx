@@ -1,5 +1,6 @@
 import 'glisse/styles.css';
 import { Glass } from 'glisse';
+import { useTheme } from '../context/ThemeContext';
 
 export default function LiquidGlassInner({
   interactive = false,
@@ -8,17 +9,9 @@ export default function LiquidGlassInner({
   style,
   children,
 }) {
-  const isLightTheme =
-    typeof document !== 'undefined' &&
-    /light|tehran/i.test(
-      `${document.documentElement.getAttribute('datatheme') || ''} ${document.documentElement.getAttribute('data-theme') || ''}`,
-    );
-
-  const isSharpTheme =
-    typeof document !== 'undefined' &&
-    /sharp/i.test(
-      `${document.documentElement.getAttribute('datatheme') || ''} ${document.documentElement.getAttribute('data-theme') || ''}`,
-    );
+  const { currentTheme } = useTheme();
+  const isLightTheme = /light|tehran/i.test(currentTheme || '');
+  const isSharpTheme = /sharp/i.test(currentTheme || '');
 
   return (
     <Glass

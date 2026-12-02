@@ -9,6 +9,8 @@ export {
   parseProgramSignatureL4,
   parseRuleScopeC7,
   parseReport284Curriculum,
+  parseReport272Curriculum,
+  parseLivePrereqProgram,
   parseReport107Rules,
   parseReport107Targets,
   normalizeRelType107,
@@ -898,6 +900,29 @@ export function parseF1809(data) {
   }
 
   return { photo, name, major, faculty, studentId, gpa, totalUnitsPassed };
+}
+
+/** F1809_PROCESS_STD_Personally (فرم ۱۱۱۲۱) — تاریخ تولد و نام کوچک واقعی دانشجو */
+export function parseF1809PersonalDetails(data) {
+  const outpar = data?.outpar || {};
+  const rawBday = String(outpar.AHex || '')
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .trim();
+  let birthDate = null;
+  if (rawBday) {
+    const sepMatch = rawBday.match(/(\d{2,4})[/.-](\d{1,2})[/.-](\d{1,2})/);
+    const compactMatch = !sepMatch ? rawBday.match(/\b(\d{4})(\d{2})(\d{2})\b/) : null;
+    const m = sepMatch || compactMatch;
+    if (m) {
+      birthDate = `${m[1].padStart(4, '13')}/${m[2].padStart(2, '0')}/${m[3].padStart(2, '0')}`;
+    } else {
+      birthDate = rawBday.replace(/[.-]/g, '/');
+    }
+  }
+  const firstName = cleanHtml(outpar.AYbw || '') || null;
+  const lastName = cleanHtml(outpar.AYbx || '') || null;
+  return { birthDate, firstName, lastName };
 }
 
 /** F6524 — گردش‌کار / اعلان‌ها */

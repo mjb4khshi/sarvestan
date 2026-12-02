@@ -787,7 +787,7 @@ function ScheduleScreen({ initialView = 'cards', onViewChange }) {
                               <div className="mt-1 flex items-center gap-2 text-[11.5px] text-neutral">
                                 <span className="flex items-center gap-1">
                                   <User className="w-3 h-3 text-primary/70" />
-                                  {c.professor}
+                                  <span data-no-purify>{c.professor}</span>
                                 </span>
                               </div>
                               {c.notes && (
@@ -930,12 +930,12 @@ function ScheduleScreen({ initialView = 'cards', onViewChange }) {
                               <div className="mt-1 flex items-center gap-2 text-[11.5px] text-neutral">
                                 <span className="flex items-center gap-1">
                                   <User className="w-3 h-3 text-accent/70" />
-                                  {c.professor && c.professor !== 'ـ' ? c.professor : 'استاد راهنما / تعیین‌نشده'}
+                                  <span data-no-purify>{c.professor && c.professor !== 'ـ' ? c.professor : 'استاد راهنما / تعیین‌نشده'}</span>
                                 </span>
                                 {c.code && (
                                   <>
                                     <span className="opacity-40">·</span>
-                                    <span className="font-mono text-[10.5px]">کد {toFaDigits(c.code)}</span>
+                                    <span className="font-mono text-[10.5px]">کد <span data-no-purify>{toFaDigits(c.code)}</span></span>
                                   </>
                                 )}
                               </div>
@@ -1189,7 +1189,7 @@ function ScheduleScreen({ initialView = 'cards', onViewChange }) {
                                             </span>
                                           )}
                                         </div>
-                                        <p className="text-[9px] opacity-75 truncate mt-0.5">
+                                        <p data-no-purify className="text-[9px] opacity-75 truncate mt-0.5">
                                           {item.professor}
                                         </p>
                                       </div>

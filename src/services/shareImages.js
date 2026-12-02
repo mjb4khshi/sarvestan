@@ -2026,429 +2026,817 @@ export async function renderStudyStoryImage({ stats, student, theme }) {
  * پوستر افقی باکیفیت و گرافیکی چارت تحصیلی و نقشه راه دوره (۱۹۲۰×۱۰۸۰ افقی)
  * پشتیبانی کامل از تمامی رشته‌ها با فلوچارت ورک‌فلو و خطوط جریان پیش‌نیازها
  */
-export async function renderCurriculumPoster({ theme, curriculumState, student }) {
-  await ensureFont();
-  const W = 1920;
-  const H = 1080;
+function drawBlueprintBackground(ctx, W, H, pal) {
+  ctx.fillStyle = pal.base;
+  ctx.fillRect(0, 0, W, H);
+
+  const g1 = ctx.createRadialGradient(W * 0.88, H * 0.08, 20, W * 0.88, H * 0.08, Math.max(W, H) * 0.52);
+  g1.addColorStop(0, hexToRgba(pal.primary, pal.isLight ? 0.11 : 0.16));
+  g1.addColorStop(1, 'transparent');
+  ctx.fillStyle = g1;
+  ctx.fillRect(0, 0, W, H);
+
+  const g2 = ctx.createRadialGradient(W * 0.12, H * 0.9, 20, W * 0.12, H * 0.9, Math.max(W, H) * 0.48);
+  g2.addColorStop(0, hexToRgba(pal.accent, pal.isLight ? 0.09 : 0.13));
+  g2.addColorStop(1, 'transparent');
+  ctx.fillStyle = g2;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = hexToRgba(pal.content, 0.08);
+  const step = 28;
+  for (let x = step; x < W; x += step) {
+    for (let y = step; y < H; y += step) {
+      ctx.beginPath();
+      ctx.arc(x, y, 1.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+function drawVectorStatusIcon(ctx, kind, cx, cy, size, color) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = Math.max(1.8, size * 0.16);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (kind === 'passed') {
+    ctx.beginPath();
+    ctx.moveTo(cx - size * 0.36, cy + size * 0.04);
+    ctx.lineTo(cx - size * 0.08, cy + size * 0.32);
+    ctx.lineTo(cx + size * 0.38, cy - size * 0.28);
+    ctx.stroke();
+  } else if (kind === 'enrolled') {
+    ctx.beginPath();
+    ctx.arc(cx, cy, size * 0.4, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, size * 0.18, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (kind === 'available') {
+    const rOuter = size * 0.44;
+    const rInner = size * 0.18;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const r = i % 2 === 0 ? rOuter : rInner;
+      const a = (i * Math.PI) / 4 - Math.PI / 2;
+      const px = cx + Math.cos(a) * r;
+      const py = cy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    const bw = size * 0.62;
+    const bh = size * 0.46;
+    const bx = cx - bw / 2;
+    const by = cy - size * 0.02;
+    ctx.beginPath();
+    ctx.arc(cx, by, size * 0.2, Math.PI, 0);
+    ctx.stroke();
+    roundRect(ctx, bx, by, bw, bh, 3);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawCircularProgressRing(ctx, cx, cy, r, lineW, pct, pal, centerMain, centerSub) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.strokeStyle = hexToRgba(pal.content, 0.12);
+  ctx.lineWidth = lineW;
+  ctx.stroke();
+
+  const clamped = Math.max(0, Math.min(100, pct));
+  if (clamped > 0) {
+    const grad = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+    grad.addColorStop(0, pal.primary);
+    grad.addColorStop(1, pal.accent);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * clamped) / 100);
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = lineW;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = pal.content;
+  ctx.font = `900 ${Math.round(r * 0.48)}px Arad, "Arad", sans-serif`;
+  ctx.fillText(centerMain, cx, cy + r * 0.1);
+
+  if (centerSub) {
+    ctx.fillStyle = pal.muted;
+    ctx.font = `bold ${Math.round(r * 0.22)}px Arad, "Arad", sans-serif`;
+    ctx.fillText(centerSub, cx, cy + r * 0.42);
+  }
+  ctx.restore();
+}
+
+function wrapCourseTitle(ctx, text, maxWidth, maxLines = 2) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return [''];
+  const lines = [];
+  let current = '';
+  for (let i = 0; i < words.length; i++) {
+    const next = current ? `${current} ${words[i]}` : words[i];
+    if (ctx.measureText(next).width <= maxWidth) {
+      current = next;
+    } else {
+      if (current) lines.push(current);
+      current = words[i];
+      if (lines.length === maxLines - 1) {
+        const rest = [current, ...words.slice(i + 1)].join(' ');
+        let trimmed = rest;
+        while (trimmed.length > 1 && ctx.measureText(`${trimmed}…`).width > maxWidth) {
+          trimmed = trimmed.slice(0, -1).trim();
+        }
+        lines.push(ctx.measureText(rest).width <= maxWidth ? rest : `${trimmed}…`);
+        return lines;
+      }
+    }
+  }
+  if (current) lines.push(current);
+  return lines.slice(0, maxLines);
+}
+
+function getCourseVisualStatus(course, pal) {
+  const st = course?.eligibilityStatus || course?.status;
+  if (st === 'passed' || course?.isPassed) {
+    return { kind: 'passed', color: '#10b981', label: 'گذرانده' };
+  }
+  if (st === 'enrolled' || course?.isEnrolled) {
+    return { kind: 'enrolled', color: pal.accent, label: 'ترم جاری' };
+  }
+  if (st === 'available' || st === 'available_with_coreq' || st === 'available_via_failed_prereq') {
+    return { kind: 'available', color: pal.primary, label: 'مجاز ترم بعد' };
+  }
+  return { kind: 'locked', color: pal.muted, label: 'قفل' };
+}
+
+function renderCurriculumStoryPoster({ pal, curriculumState, student, anonymous }) {
+  const W = 1080;
+  const H = 1920;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
 
-  const pal = buildPalette(theme);
+  drawBlueprintBackground(ctx, W, H, pal);
 
-  // ۱. پس‌زمینه فلت متناسب با رنگ تم (دقیقاً هماهنگ با استایل برنامه هفتگی و معدل)
-  ctx.fillStyle = pal.base;
-  ctx.fillRect(0, 0, W, H);
+  const PAD = 64;
+  const INNER_W = W - PAD * 2;
+  const passedCredits = curriculumState?.passedCredits ?? 0;
+  const outsidePassedCredits = curriculumState?.outsidePassedCredits ?? 0;
+  const enrolledCredits = curriculumState?.enrolledCredits ?? 0;
+  const remainingCredits = curriculumState?.remainingCredits ?? 0;
+  const totalCredits = curriculumState?.totalCredits ?? (passedCredits + enrolledCredits + remainingCredits);
+  const progressPercent = curriculumState?.progressPercent ?? 0;
+  const availableCount = curriculumState?.availableCount ?? 0;
 
+  const sMajor = student?.major || curriculumState?.degreeTitle || 'برنامه آموزشی دانشجو';
+  const sUni = curriculumState?.university || getUniversityName();
+  const sName = anonymous ? '' : (student?.fullName || curriculumState?.studentName || '');
+  const sGpa = anonymous ? '' : (student?.gpa ?? curriculumState?.gpa ?? '');
 
-  const MARGIN = 42;
-  const CONTENT_W = W - MARGIN * 2;
-
-  // ۲. نوار هدر برندینگ و اطلاعات دانشجو
-  const headerY = 24;
-  const headerH = 80;
-  ctx.fillStyle = hexToRgba(pal.surface, pal.isLight ? 0.95 : 0.72);
-  roundRect(ctx, MARGIN, headerY, CONTENT_W, headerH, 20);
-  ctx.fill();
-  ctx.strokeStyle = hexToRgba(pal.primary, 0.28);
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-
-  // راست هدر: لوگوی سروستان و تیتر ورک‌فلو
-  drawSarvLogo(ctx, W - MARGIN - 32, headerY + 40, 32, pal.primary);
-
+  // ۱. هدر استوری
+  drawSarvLogo(ctx, W - PAD - 34, 96, 36, pal.primary);
   ctx.direction = 'rtl';
   ctx.textAlign = 'right';
   ctx.fillStyle = pal.content;
-  ctx.font = '900 25px Arad, "Arad", sans-serif';
-  ctx.fillText('سروستان', W - MARGIN - 74, headerY + 36);
-
-  ctx.font = 'bold 13px Arad, "Arad", sans-serif';
+  ctx.font = '900 34px Arad, "Arad", sans-serif';
+  ctx.fillText('سروستان · نقشه مسیر تحصیلی', W - PAD - 84, 94);
   ctx.fillStyle = pal.muted;
-  ctx.fillText('نقشه راه و گراف جریان تحصیلی (ورک‌فلو) · نسخه آزمایشی', W - MARGIN - 74, headerY + 58);
+  ctx.font = 'bold 20px Arad, "Arad", sans-serif';
+  ctx.fillText(sUni, W - PAD - 84, 128);
 
-  // مرکز هدر: هویت دانشجو
-  const sName = student?.fullName || curriculumState?.studentName || 'دانشجو';
-  const sMajor = student?.major || curriculumState?.degreeTitle || 'مهندسی';
-  const sId = student?.studentId || curriculumState?.studentId || '';
-  const sGpa = student?.gpa || curriculumState?.gpa || '';
+  ctx.fillStyle = hexToRgba(pal.surface, pal.isLight ? 0.92 : 0.72);
+  roundRect(ctx, PAD, 168, INNER_W, anonymous ? 104 : 136, 28);
+  ctx.fill();
+  ctx.strokeStyle = hexToRgba(pal.primary, 0.25);
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
 
   ctx.textAlign = 'center';
   ctx.fillStyle = pal.content;
-  ctx.font = '900 24px Arad, "Arad", sans-serif';
-  ctx.fillText(sName, W / 2, headerY + 35);
+  ctx.font = '900 28px Arad, "Arad", sans-serif';
+  ctx.fillText(sMajor, W / 2, 222);
 
-  ctx.font = 'bold 14px Arad, "Arad", sans-serif';
-  ctx.fillStyle = pal.primary;
-  const subInfoParts = [
-    sMajor,
-    sId ? `شماره دانشجویی: ${toFaDigits(sId)}` : null,
-    sGpa ? `معدل کل: ${toFaDigits(sGpa)}` : null,
-  ].filter(Boolean);
-  ctx.fillText(subInfoParts.join('  ·  '), W / 2, headerY + 60);
-
-  // چپ هدر: نام دانشگاه پویا
-  ctx.textAlign = 'left';
-  ctx.fillStyle = pal.content;
-  ctx.font = 'bold 15px Arad, "Arad", sans-serif';
-  ctx.fillText(getUniversityName(), MARGIN + 26, headerY + 36);
-
-  ctx.fillStyle = pal.muted;
-  ctx.font = '12px Arad, "Arad", sans-serif';
-  const degreeLabel = curriculumState?.degreeLevel
-    ? `چارت مصوب دوره ${curriculumState.degreeLevel}`
-    : (student?.degree || 'برنامه درسی مصوب رشته');
-  ctx.fillText(degreeLabel, MARGIN + 26, headerY + 58);
-
-  // ۳. نوار آمار و پیشرفت تحصیلی (کاملاً پویا بدون هاردکد)
-  const statsY = headerY + headerH + 14;
-  const statsH = 70;
-  ctx.fillStyle = hexToRgba(pal.surface, pal.isLight ? 0.95 : 0.7);
-  roundRect(ctx, MARGIN, statsY, CONTENT_W, statsH, 18);
-  ctx.fill();
-  ctx.strokeStyle = hexToRgba(pal.surface2, 0.85);
-  ctx.lineWidth = 1;
-  ctx.stroke();
-
-  const totalCredits = curriculumState?.totalCredits || 140;
-  const passedCredits = curriculumState?.passedCredits || 0;
-  const enrolledCredits = curriculumState?.enrolledCredits || 0;
-  const remainingCredits = curriculumState?.remainingCredits || Math.max(0, totalCredits - passedCredits - enrolledCredits);
-  const progressPercent = curriculumState?.progressPercent || Math.min(100, Math.round((passedCredits / Math.max(1, totalCredits)) * 100));
-  const availableCount = curriculumState?.availableCount || 0;
-
-  // سمت چپ نوار آمار: نوار گرافیکی پیشرفت
-  const barW = 260;
-  const barH = 10;
-  const barX = MARGIN + 24;
-  const barY = statsY + 38;
-
-  ctx.textAlign = 'left';
-  ctx.font = 'bold 13px Arad, "Arad", sans-serif';
-  ctx.fillStyle = pal.content;
-  ctx.fillText(`پیشرفت فارغ‌التحصیلی: ${toFaDigits(progressPercent)}٪`, barX, barY - 10);
-
-  ctx.fillStyle = pal.surface2;
-  roundRect(ctx, barX, barY, barW, barH, 5);
-  ctx.fill();
-
-  const fillW = Math.max(8, Math.min(barW, (barW * progressPercent) / 100));
-  ctx.fillStyle = pal.primary;
-  roundRect(ctx, barX, barY, fillW, barH, 5);
-  ctx.fill();
-
-  // سمت راست نوار آمار: ۵ برچسب شاخص کلیدی
-  const statBadges = [
-    { label: 'کل واحد مصوب', value: `${toFaDigits(totalCredits)} و`, color: pal.content },
-    { label: 'پاس‌شده', value: `${toFaDigits(passedCredits)} و`, color: '#10b981' },
-    { label: 'ترم جاری', value: `${toFaDigits(enrolledCredits)} و`, color: pal.accent },
-    { label: 'باقیمانده', value: `${toFaDigits(remainingCredits)} و`, color: pal.muted },
-    { label: 'مجاز ترم بعد ⭐', value: `${toFaDigits(availableCount)} درس`, color: '#eab308' },
-  ];
-
-  const badgesStartX = barX + barW + 40;
-  const badgesAreaW = W - MARGIN - badgesStartX - 10;
-  const badgeColW = badgesAreaW / statBadges.length;
-
-  statBadges.forEach((sb, idx) => {
-    const cx = W - MARGIN - (idx + 0.5) * badgeColW;
-    ctx.textAlign = 'center';
-    ctx.fillStyle = pal.muted;
-    ctx.font = '12px Arad, "Arad", sans-serif';
-    ctx.fillText(sb.label, cx, statsY + 28);
-
-    ctx.fillStyle = sb.color;
-    ctx.font = '900 19px Arad, "Arad", sans-serif';
-    ctx.fillText(sb.value, cx, statsY + 53);
-  });
-
-  // ۴. گراف ورک‌فلو ۴ مرحله‌ای (افقی از راست به چپ)
-  const graphY = statsY + statsH + 16;
-  const COL_GAP = 26;
-  const COL_W = (CONTENT_W - 3 * COL_GAP) / 4;
-
-  const allCourses = curriculumState?.allCourses || [];
-  const stages = computeTopologicalStages(allCourses);
-
-  // ساخت مپ سریع برای یافتن درس‌ها بر اساس کد و نام نرمال‌شده
-  const courseLookup = new Map();
-  for (const c of allCourses) {
-    if (!c) continue;
-    if (c.code) courseLookup.set(String(c.code), c);
-    courseLookup.set(normName(c.name || ''), c);
+  if (!anonymous && (sName || sGpa)) {
+    ctx.fillStyle = pal.primary;
+    ctx.font = 'bold 20px Arad, "Arad", sans-serif';
+    const metaParts = [sName, sGpa ? `معدل کل: ${toFaDigits(sGpa)}` : null].filter(Boolean);
+    ctx.fillText(metaParts.join('  ·  '), W / 2, 266);
   }
 
-  // ثبت مختصات کارت‌های ترسیم‌شده برای محاسبه اتصال خطوط و فلش‌ها
-  const renderedCards = new Map(); // key -> { x, y, w, h, colIdx, course }
-  const connections = []; // { fromKey, toKey, fromCard, toCard, status }
+  // ۲. حلقه پیشرفت بزرگ + ۳ کارت آمار
+  const ringY = anonymous ? 470 : 495;
+  drawCircularProgressRing(
+    ctx,
+    W / 2,
+    ringY,
+    132,
+    20,
+    progressPercent,
+    pal,
+    `${toFaDigits(progressPercent)}٪`,
+    `${toFaDigits(passedCredits)} از ${toFaDigits(totalCredits)} واحد`,
+  );
 
-  const cardH = 66;
-  const cardGap = 8;
-  const maxCardsPerStage = 9;
+  if (outsidePassedCredits > 0) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = pal.muted;
+    ctx.font = 'bold 17px Arad, "Arad", sans-serif';
+    ctx.fillText(`پاس‌شده شامل ${toFaDigits(outsidePassedCredits)} واحد خارج از برنامه`, W / 2, ringY + 168);
+  }
 
-  // ترسیم ۴ ستون مراحل جریان
-  for (let sIdx = 0; sIdx < 4; sIdx++) {
-    const stg = stages[sIdx] || { title: `مرحله ${toFaDigits(sIdx + 1)}`, courses: [] };
-    // در RTL ستون ۰ در راست‌ترین نقطه قرار دارد
-    const colX = W - MARGIN - (sIdx + 1) * COL_W - sIdx * COL_GAP;
-
-    // هدر ستون مرحله
-    const colHeaderH = 38;
-    ctx.fillStyle = hexToRgba(pal.primary, 0.14);
-    roundRect(ctx, colX, graphY, COL_W, colHeaderH, 12);
+  const statY = ringY + (outsidePassedCredits > 0 ? 198 : 172);
+  const statW = (INNER_W - 36) / 3;
+  const stats = [
+    { label: 'ترم جاری', val: `${toFaDigits(enrolledCredits)} واحد`, color: pal.accent },
+    { label: 'مجاز ترم بعد', val: `${toFaDigits(availableCount)} درس`, color: pal.primary },
+    { label: 'باقیمانده', val: `${toFaDigits(remainingCredits)} واحد`, color: pal.content },
+  ];
+  stats.forEach((st, idx) => {
+    const sx = W - PAD - (idx + 1) * statW - idx * 18;
+    ctx.fillStyle = hexToRgba(pal.surface, pal.isLight ? 0.92 : 0.72);
+    roundRect(ctx, sx, statY, statW, 110, 24);
     ctx.fill();
-    ctx.strokeStyle = hexToRgba(pal.primary, 0.35);
+    ctx.strokeStyle = hexToRgba(st.color, 0.3);
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = pal.muted;
+    ctx.font = 'bold 17px Arad, "Arad", sans-serif';
+    ctx.fillText(st.label, sx + statW / 2, statY + 40);
+
+    ctx.fillStyle = st.color;
+    ctx.font = '900 28px Arad, "Arad", sans-serif';
+    ctx.fillText(st.val, sx + statW / 2, statY + 82);
+  });
+
+  // ۳. میله‌های پیشرفت دسته‌بندی‌های اصلی
+  const cats = (curriculumState?.categories || [])
+    .filter((c) => !c.isOutside && (c.minUnits || 0) > 0)
+    .slice(0, 6);
+  let curY = statY + 148;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = pal.content;
+  ctx.font = '900 23px Arad, "Arad", sans-serif';
+  ctx.fillText('پیشرفت سرفصل‌های مصوب', W - PAD, curY);
+  curY += 26;
+
+  cats.forEach((cat) => {
+    const maxU = cat.minUnits || cat.maxUnits || 1;
+    const pU = cat.passedUnits || 0;
+    const pct = Math.min(1, pU / maxU);
+
+    ctx.fillStyle = hexToRgba(pal.surface, pal.isLight ? 0.85 : 0.6);
+    roundRect(ctx, PAD, curY, INNER_W, 56, 16);
+    ctx.fill();
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = pal.content;
+    ctx.font = 'bold 18px Arad, "Arad", sans-serif';
+    ctx.fillText(cat.name || cat.title, W - PAD - 20, curY + 26);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = pal.primary;
+    ctx.font = '900 17px Arad, "Arad", sans-serif';
+    ctx.fillText(`${toFaDigits(pU)} / ${toFaDigits(maxU)}`, PAD + 20, curY + 26);
+
+    const barX = PAD + 20;
+    const barW = INNER_W - 40;
+    const barY = curY + 38;
+    ctx.fillStyle = hexToRgba(pal.content, 0.12);
+    roundRect(ctx, barX, barY, barW, 8, 4);
+    ctx.fill();
+    if (pct > 0) {
+      ctx.fillStyle = pct >= 1 ? '#10b981' : pal.primary;
+      roundRect(ctx, barX + barW * (1 - pct), barY, Math.max(12, barW * pct), 8, 4);
+      ctx.fill();
+    }
+    curY += 66;
+  });
+
+  // ۴. تایم‌لاین عمودی مسیر بحرانی تا فارغ‌التحصیلی
+  const critCodes = curriculumState?.graph?.criticalPathCodes || [];
+  const coursesByCode = curriculumState?.coursesByCode || {};
+  const critCourses = critCodes
+    .map((code) => coursesByCode[code])
+    .filter(Boolean)
+    .slice(0, 6);
+
+  if (critCourses.length > 0 && curY < 1680) {
+    curY += 22;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = pal.content;
+    ctx.font = '900 23px Arad, "Arad", sans-serif';
+    ctx.fillText('مسیر بحرانی تا فارغ‌التحصیلی', W - PAD, curY);
+    curY += 32;
+
+    const lineX = W - PAD - 34;
+    const rowH = Math.min(72, Math.floor((1760 - curY) / Math.max(1, critCourses.length)));
+    if (critCourses.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = hexToRgba(pal.accent, 0.65);
+      ctx.lineWidth = 4;
+      ctx.shadowColor = pal.accent;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.moveTo(lineX, curY + 20);
+      ctx.lineTo(lineX, curY + (critCourses.length - 1) * rowH + 20);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    critCourses.forEach((c, idx) => {
+      const cy = curY + idx * rowH + 20;
+      const stVis = getCourseVisualStatus(c, pal);
+
+      ctx.beginPath();
+      ctx.arc(lineX, cy, 13, 0, Math.PI * 2);
+      ctx.fillStyle = pal.base;
+      ctx.fill();
+      ctx.strokeStyle = stVis.color;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      drawVectorStatusIcon(ctx, stVis.kind, lineX, cy, 13, stVis.color);
+
+      ctx.fillStyle = hexToRgba(pal.surface, pal.isLight ? 0.9 : 0.72);
+      roundRect(ctx, PAD, cy - 22, INNER_W - 64, 44, 14);
+      ctx.fill();
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = pal.content;
+      ctx.font = 'bold 18px Arad, "Arad", sans-serif';
+      ctx.fillText(toPersianCourseName(c.name), lineX - 36, cy + 6);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = stVis.color;
+      ctx.font = 'bold 15px Arad, "Arad", sans-serif';
+      ctx.fillText(`${toFaDigits(c.units || 0)} واحد · ${stVis.label}`, PAD + 16, cy + 5);
+    });
+  }
+
+  // ۵. فوتر برندینگ سروستان
+  drawSarvLogo(ctx, W - PAD - 22, H - 56, 22, pal.primary);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = pal.content;
+  ctx.font = '900 20px Arad, "Arad", sans-serif';
+  ctx.fillText('سروستان · دستیار هوشمند دانشجو', W - PAD - 56, H - 49);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = pal.muted;
+  ctx.font = 'bold 17px Arad, "Arad", sans-serif';
+  ctx.fillText(sUni, PAD, H - 49);
+
+  return canvas;
+}
+
+/**
+ * پوستر چارت تحصیلی با دو حالت:
+ * - 'blueprint': نقشه گراف مهندسی افقی بر پایه DAG واقعی (پیش‌فرض)
+ * - 'story': کارت استوری ۹:۱۶ عمودی (۱۰۸۰×۱۹۲۰)
+ */
+export async function renderCurriculumPoster({ theme, curriculumState, student, options = {} }) {
+  await ensureFont();
+  const pal = buildPalette(theme);
+  const layout = options?.layout === 'story' ? 'story' : 'blueprint';
+  const anonymous = Boolean(options?.anonymous);
+  const highlightCritical = options?.highlightCritical !== false;
+
+  if (layout === 'story') {
+    return renderCurriculumStoryPoster({ pal, curriculumState, student, anonymous });
+  }
+
+  const graph = curriculumState?.graph || null;
+  const coursesByCode = curriculumState?.coursesByCode || {};
+  const allEdges = Array.isArray(graph?.edges) ? graph.edges : [];
+  const criticalSet = new Set(highlightCritical ? (graph?.criticalPathCodes || []) : []);
+
+  const degreeMap = new Map();
+  for (const e of allEdges) {
+    degreeMap.set(e.from, (degreeMap.get(e.from) || 0) + 1);
+    degreeMap.set(e.to, (degreeMap.get(e.to) || 0) + 1);
+  }
+
+  const rawLayers =
+    Array.isArray(graph?.dagLayers) && graph.dagLayers.length
+      ? graph.dagLayers.map((codes) => codes.map((c) => coursesByCode[c]).filter(Boolean))
+      : computeTopologicalStages(curriculumState?.allCourses || []).map((st) => st.courses || []);
+
+  const hasAnyEdges = allEdges.length > 0;
+  const independentCourses = [];
+  const seenInd = new Set();
+  const connectedLayers = [];
+
+  for (const layerCourses of rawLayers) {
+    const conn = [];
+    for (const c of layerCourses) {
+      const code = String(c?.code || '');
+      if (hasAnyEdges && (degreeMap.get(code) || 0) === 0) {
+        if (!seenInd.has(code)) {
+          seenInd.add(code);
+          independentCourses.push(c);
+        }
+      } else {
+        conn.push(c);
+      }
+    }
+    if (conn.length > 0) connectedLayers.push(conn);
+  }
+
+  if (connectedLayers.length === 0 && independentCourses.length > 0) {
+    const perCol = 7;
+    for (let i = 0; i < independentCourses.length; i += perCol) {
+      connectedLayers.push(independentCourses.slice(i, i + perCol));
+    }
+    independentCourses.length = 0;
+  }
+
+  // مرتب‌سازی Barycenter درون هر لایه برای کمینه‌سازی برخورد خطوط
+  const parentsOf = new Map();
+  for (const e of allEdges) {
+    if (!parentsOf.has(e.to)) parentsOf.set(e.to, []);
+    parentsOf.get(e.to).push(e.from);
+  }
+  const layerOrderIndex = new Map();
+  if (connectedLayers[0]) {
+    connectedLayers[0].forEach((c, idx) => layerOrderIndex.set(String(c.code), idx));
+  }
+  for (let l = 1; l < connectedLayers.length; l++) {
+    connectedLayers[l].sort((a, b) => {
+      const avgParent = (code) => {
+        const ps = (parentsOf.get(code) || []).filter((p) => layerOrderIndex.has(p));
+        if (!ps.length) return Number.MAX_SAFE_INTEGER;
+        return ps.reduce((s, p) => s + layerOrderIndex.get(p), 0) / ps.length;
+      };
+      return avgParent(String(a.code)) - avgParent(String(b.code));
+    });
+    connectedLayers[l].forEach((c, idx) => layerOrderIndex.set(String(c.code), idx));
+  }
+
+  // ابعاد هوشمند بوم
+  const layerCount = Math.max(1, connectedLayers.length);
+  const W = Math.max(2100, Math.min(2800, 320 + layerCount * 290));
+  const MARGIN = 48;
+  const CONTENT_W = W - MARGIN * 2;
+  const HEADER_H = 148;
+  const CARD_H = 104;
+  const CARD_GAP = 16;
+  const maxNodes = Math.max(1, ...connectedLayers.map((l) => l.length));
+  const GRAPH_TOP = 24 + HEADER_H + 34;
+  const GRAPH_H = maxNodes * (CARD_H + CARD_GAP) + 56;
+  const IND_COLS = 6;
+  const IND_ROWS = independentCourses.length ? Math.ceil(independentCourses.length / IND_COLS) : 0;
+  const IND_H = IND_ROWS > 0 ? IND_ROWS * 50 + 76 : 0;
+  const FOOTER_H = 68;
+  const H = Math.max(1350, GRAPH_TOP + GRAPH_H + (IND_H ? IND_H + 22 : 0) + FOOTER_H + 40);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  drawBlueprintBackground(ctx, W, H, pal);
+
+  const passedCredits = curriculumState?.passedCredits ?? 0;
+  const outsidePassedCredits = curriculumState?.outsidePassedCredits ?? 0;
+  const enrolledCredits = curriculumState?.enrolledCredits ?? 0;
+  const remainingCredits = curriculumState?.remainingCredits ?? 0;
+  const totalCredits = curriculumState?.totalCredits ?? (passedCredits + enrolledCredits + remainingCredits);
+  const progressPercent = curriculumState?.progressPercent ?? 0;
+  const availableCount = curriculumState?.availableCount ?? 0;
+
+  const sMajor = student?.major || curriculumState?.degreeTitle || 'برنامه آموزشی دانشجو';
+  const sUni = curriculumState?.university || getUniversityName();
+  const sName = anonymous ? '' : (student?.fullName || curriculumState?.studentName || '');
+  const sId = anonymous ? '' : (student?.studentId || curriculumState?.studentId || '');
+  const sGpa = anonymous ? '' : (student?.gpa ?? curriculumState?.gpa ?? '');
+
+  // هدر ادیتوریال Blueprint
+  const headerY = 24;
+  ctx.fillStyle = hexToRgba(pal.surface, pal.isLight ? 0.94 : 0.75);
+  roundRect(ctx, MARGIN, headerY, CONTENT_W, HEADER_H, 24);
+  ctx.fill();
+  ctx.strokeStyle = hexToRgba(pal.primary, 0.28);
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  drawSarvLogo(ctx, W - MARGIN - 46, headerY + 52, 38, pal.primary);
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = pal.content;
+  ctx.font = '900 30px Arad, "Arad", sans-serif';
+  ctx.fillText(sName || sMajor, W - MARGIN - 96, headerY + 48);
+
+  ctx.fillStyle = pal.primary;
+  ctx.font = 'bold 17px Arad, "Arad", sans-serif';
+  const infoParts = [
+    sName ? sMajor : null,
+    sUni,
+    sId ? `شماره دانشجویی: ${toFaDigits(sId)}` : null,
+    sGpa ? `معدل: ${toFaDigits(sGpa)}` : null,
+  ].filter(Boolean);
+  ctx.fillText(infoParts.join('  ·  '), W - MARGIN - 96, headerY + 80);
+
+  ctx.fillStyle = pal.muted;
+  ctx.font = 'bold 14px Arad, "Arad", sans-serif';
+  ctx.fillText('نقشه مهندسی چارت تحصیلی و زنجیره پیش‌نیازها', W - MARGIN - 96, headerY + 112);
+
+  const ringCx = MARGIN + 78;
+  const ringCy = headerY + HEADER_H / 2;
+  drawCircularProgressRing(
+    ctx,
+    ringCx,
+    ringCy,
+    48,
+    9,
+    progressPercent,
+    pal,
+    `${toFaDigits(progressPercent)}٪`,
+    `${toFaDigits(passedCredits)} واحد`,
+  );
+
+  const statItems = [
+    { label: 'واحد مصوب', val: toFaDigits(totalCredits), color: pal.content },
+    {
+      label: 'گذرانده',
+      val: toFaDigits(passedCredits),
+      sub: outsidePassedCredits > 0 ? `شامل ${toFaDigits(outsidePassedCredits)} و خارج برنامه` : '',
+      color: '#10b981',
+    },
+    { label: 'ترم جاری', val: toFaDigits(enrolledCredits), color: pal.accent },
+    { label: 'باقیمانده', val: toFaDigits(remainingCredits), color: pal.muted },
+    { label: 'مجاز ترم بعد', val: `${toFaDigits(availableCount)} درس`, color: pal.primary },
+  ];
+  let statX = ringCx + 80;
+  statItems.forEach((st) => {
+    const sw = st.sub ? 185 : 132;
+    ctx.fillStyle = hexToRgba(pal.base, pal.isLight ? 0.72 : 0.55);
+    roundRect(ctx, statX, headerY + 26, sw, HEADER_H - 52, 16);
+    ctx.fill();
+    ctx.strokeStyle = hexToRgba(st.color, 0.25);
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    ctx.direction = 'rtl';
-    ctx.textAlign = 'right';
-    ctx.font = '900 13.5px Arad, "Arad", sans-serif';
-    ctx.fillStyle = pal.content;
-    ctx.fillText(stg.title, colX + COL_W - 14, graphY + 24);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = pal.muted;
+    ctx.font = 'bold 13px Arad, "Arad", sans-serif';
+    ctx.fillText(st.label, statX + sw / 2, headerY + 52);
 
-    ctx.textAlign = 'left';
-    ctx.font = 'bold 11.5px Arad, "Arad", sans-serif';
-    ctx.fillStyle = pal.primary;
-    ctx.fillText(`${toFaDigits(stg.courses.length)} درس`, colX + 14, graphY + 24);
+    ctx.fillStyle = st.color;
+    ctx.font = '900 24px Arad, "Arad", sans-serif';
+    ctx.fillText(st.val, statX + sw / 2, headerY + 86);
 
-    // اولویت‌بندی دروس برای نمایش بهینه در پوستر
-    const sortedCourses = [...stg.courses].sort((a, b) => {
-      const order = { enrolled: 0, available: 1, passed: 2, locked: 3 };
-      return (order[a.status] ?? 4) - (order[b.status] ?? 4);
-    });
-
-    const displayCourses = sortedCourses.slice(0, maxCardsPerStage);
-    const hiddenCount = sortedCourses.length - displayCourses.length;
-
-    let currentCardY = graphY + colHeaderH + 10;
-
-    displayCourses.forEach((course) => {
-      const cKey = course.code ? String(course.code) : normName(course.name || '');
-
-      // رنگ و ظاهر کارت بر اساس وضعیت واقعی درس
-      let cardBg = hexToRgba(pal.surface, 0.85);
-      let cardBorder = hexToRgba(pal.surface2, 0.8);
-      let statusIcon = '🔒';
-      let statusColor = pal.muted;
-
-      if (course.status === 'passed') {
-        cardBg = hexToRgba('#10b981', 0.12);
-        cardBorder = hexToRgba('#10b981', 0.45);
-        statusIcon = '✓';
-        statusColor = '#10b981';
-      } else if (course.status === 'enrolled') {
-        cardBg = hexToRgba(pal.accent, 0.16);
-        cardBorder = hexToRgba(pal.accent, 0.55);
-        statusIcon = '⏳';
-        statusColor = pal.accent;
-      } else if (course.status === 'available') {
-        cardBg = hexToRgba('#eab308', 0.14);
-        cardBorder = hexToRgba('#eab308', 0.5);
-        statusIcon = '⭐';
-        statusColor = '#eab308';
-      }
-
-      // بدنه کارت
-      ctx.fillStyle = cardBg;
-      roundRect(ctx, colX, currentCardY, COL_W, cardH, 12);
-      ctx.fill();
-      ctx.strokeStyle = cardBorder;
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      // آیکون وضعیت در سمت راست
-      ctx.textAlign = 'right';
-      ctx.font = 'bold 13px Arad, "Arad", sans-serif';
-      ctx.fillStyle = statusColor;
-      ctx.fillText(statusIcon, colX + COL_W - 14, currentCardY + 25);
-
-      // نام درس
-      ctx.font = '900 13px Arad, "Arad", sans-serif';
-      ctx.fillStyle = pal.content;
-      const cleanName = toPersianCourseName(course.name);
-      const nameTrunc = cleanName.length > 25 ? cleanName.slice(0, 24) + '…' : cleanName;
-      ctx.fillText(nameTrunc, colX + COL_W - 32, currentCardY + 25);
-
-      // زیرنویس (تعداد واحد + نمره یا دسته‌بندی)
-      ctx.font = '11px Arad, "Arad", sans-serif';
+    if (st.sub) {
       ctx.fillStyle = pal.muted;
-      let subTxt = `${toFaDigits(course.units || 3)} واحد`;
-      if (course.status === 'passed' && course.gradeDisplay && course.gradeDisplay !== 'قبول') {
-        subTxt += ` · نمره: ${toFaDigits(course.gradeDisplay)}`;
-      } else if (course.category) {
-        subTxt += ` · ${course.category}`;
-      }
-      ctx.fillText(subTxt, colX + COL_W - 32, currentCardY + 48);
-
-      // نشانگر کوچک واحد/کد درس در سمت چپ کارت
-      if (course.code) {
-        ctx.textAlign = 'left';
-        ctx.font = '10px Arad, "Arad", sans-serif';
-        ctx.fillStyle = hexToRgba(pal.muted, 0.7);
-        ctx.fillText(toFaDigits(course.code), colX + 12, currentCardY + 48);
-      }
-
-      renderedCards.set(cKey, {
-        x: colX,
-        y: currentCardY,
-        w: COL_W,
-        h: cardH,
-        colIdx: sIdx,
-        course,
-      });
-
-      currentCardY += cardH + cardGap;
-    });
-
-    // اگر دروسی بیش از ظرفیت کارت‌ها در این مرحله مانده، پیل کوچک راهنما
-    if (hiddenCount > 0) {
-      ctx.fillStyle = hexToRgba(pal.surface2, 0.4);
-      roundRect(ctx, colX, currentCardY, COL_W, 28, 8);
-      ctx.fill();
-
-      ctx.textAlign = 'center';
       ctx.font = 'bold 11px Arad, "Arad", sans-serif';
-      ctx.fillStyle = pal.muted;
-      ctx.fillText(`+ ${toFaDigits(hiddenCount)} درس دیگر در این مرحله`, colX + COL_W / 2, currentCardY + 18);
+      ctx.fillText(st.sub, statX + sw / 2, headerY + 108);
     }
-  }
-
-  // ۵. ایجاد خطوط جریان و اتصالات Bezier بین مراحل مجاور
-  for (const [cKey, card] of renderedCards.entries()) {
-    if (card.colIdx === 0) continue; // دروس ورودی پیش‌نیاز قبلی در چارت ندارند
-
-    for (const p of card.course.prerequisites || []) {
-      const pKey = p.code ? String(p.code) : normName(p.name || '');
-      const parentCard = renderedCards.get(pKey);
-      if (parentCard && parentCard.colIdx < card.colIdx) {
-        connections.push({
-          fromKey: pKey,
-          toKey: cKey,
-          fromCard: parentCard,
-          toCard: card,
-          status: card.course.status,
-        });
-        break; // جهت شفافیت و زیبایی، ۱ اتصال مستقیم تمیز برای هر درس
-      }
-    }
-  }
-
-  // محاسبه پورت‌های خروجی و ورودی برای جلوگیری قطعی از همپوشانی خطوط و فلش‌ها
-  const srcUsage = new Map();
-  const tgtUsage = new Map();
-  connections.forEach((conn) => {
-    srcUsage.set(conn.fromKey, (srcUsage.get(conn.fromKey) || 0) + 1);
-    tgtUsage.set(conn.toKey, (tgtUsage.get(conn.toKey) || 0) + 1);
+    statX += sw + 14;
   });
 
-  const srcCount = new Map();
-  const tgtCount = new Map();
+  // مختصات ستون‌ها و کارت‌های گراف
+  const colGap = 48;
+  const colW = Math.min(255, Math.floor((CONTENT_W - (layerCount - 1) * colGap) / layerCount));
+  const totalGraphW = layerCount * colW + (layerCount - 1) * colGap;
+  const graphStartRight = W - MARGIN - Math.max(0, (CONTENT_W - totalGraphW) / 2);
 
-  const getPort = (idx, total) => {
-    if (total <= 1) return 0.5;
-    if (total === 2) return idx === 0 ? 0.35 : 0.65;
-    if (total === 3) return idx === 0 ? 0.25 : idx === 1 ? 0.5 : 0.75;
-    return 0.2 + (0.6 * idx) / (total - 1);
+  const nodePos = new Map();
+  const inDegreeDrawn = new Set();
+  const outDegreeDrawn = new Set();
+
+  connectedLayers.forEach((layerCourses, lIdx) => {
+    const colX = graphStartRight - (lIdx + 1) * colW - lIdx * colGap;
+    ctx.fillStyle = hexToRgba(pal.surface, 0.85);
+    roundRect(ctx, colX, GRAPH_TOP, colW, 38, 12);
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = pal.content;
+    ctx.font = '900 15px Arad, "Arad", sans-serif';
+    ctx.fillText(`لایه ${toFaDigits(lIdx + 1)} (${toFaDigits(layerCourses.length)})`, colX + colW / 2, GRAPH_TOP + 24);
+
+    layerCourses.forEach((c, nIdx) => {
+      const ny = GRAPH_TOP + 52 + nIdx * (CARD_H + CARD_GAP);
+      nodePos.set(String(c.code), {
+        x: colX,
+        y: ny,
+        w: colW,
+        h: CARD_H,
+        course: c,
+      });
+    });
+  });
+
+  allEdges.forEach((e) => {
+    if (nodePos.has(e.from) && nodePos.has(e.to)) {
+      outDegreeDrawn.add(e.from);
+      inDegreeDrawn.add(e.to);
+    }
+  });
+
+  // رسم خطوط جریان
+  const drawEdgeCurve = (e, isCrit) => {
+    const p1 = nodePos.get(e.from);
+    const p2 = nodePos.get(e.to);
+    if (!p1 || !p2) return;
+
+    const x1 = p1.x;
+    const y1 = p1.y + p1.h / 2;
+    const x2 = p2.x + p2.w;
+    const y2 = p2.y + p2.h / 2;
+    const dx = Math.abs(x1 - x2) * 0.45;
+
+    ctx.save();
+    ctx.beginPath();
+    if (x1 >= x2 - 8) {
+      ctx.moveTo(x1, y1);
+      ctx.bezierCurveTo(x1 - dx, y1, x2 + dx, y2, x2, y2);
+    } else {
+      ctx.moveTo(p1.x + p1.w, y1);
+      ctx.bezierCurveTo(p1.x + p1.w + dx, y1, p2.x - dx, y2, p2.x, y2);
+    }
+
+    if (e.kind === 'coreq' || e.kind === 'coreq_on_fail') {
+      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = hexToRgba('#38bdf8', 0.72);
+      ctx.lineWidth = 2;
+    } else if (isCrit) {
+      ctx.strokeStyle = pal.accent;
+      ctx.lineWidth = 3.2;
+      ctx.shadowColor = pal.accent;
+      ctx.shadowBlur = 10;
+    } else {
+      ctx.strokeStyle = hexToRgba(pal.primary, 0.34);
+      ctx.lineWidth = 1.7;
+    }
+    ctx.stroke();
+    ctx.restore();
   };
 
-  // رسم خطوط منحنی Bezier جریان و سرپیکان‌های فلش
-  connections.forEach((conn) => {
-    const sTotal = srcUsage.get(conn.fromKey) || 1;
-    const sIdx = srcCount.get(conn.fromKey) || 0;
-    srcCount.set(conn.fromKey, sIdx + 1);
+  allEdges.forEach((e) => {
+    const isCrit = highlightCritical && criticalSet.has(e.from) && criticalSet.has(e.to) && e.kind === 'prereq';
+    if (!isCrit) drawEdgeCurve(e, false);
+  });
+  allEdges.forEach((e) => {
+    const isCrit = highlightCritical && criticalSet.has(e.from) && criticalSet.has(e.to) && e.kind === 'prereq';
+    if (isCrit) drawEdgeCurve(e, true);
+  });
 
-    const tTotal = tgtUsage.get(conn.toKey) || 1;
-    const tIdx = tgtCount.get(conn.toKey) || 0;
-    tgtCount.set(conn.toKey, tIdx + 1);
+  // رسم کارت گره‌ها و پورت‌های اتصال
+  nodePos.forEach((pos, code) => {
+    const c = pos.course;
+    const vis = getCourseVisualStatus(c, pal);
+    const isCrit = highlightCritical && criticalSet.has(code);
 
-    const sPort = getPort(sIdx, sTotal);
-    const tPort = getPort(tIdx, tTotal);
-
-    // مختصات مبدأ (سمت چپ کارت پیش‌نیاز در ستون راست)
-    const x1 = conn.fromCard.x;
-    const y1 = conn.fromCard.y + conn.fromCard.h * sPort;
-
-    // مختصات مقصد (سمت راست کارت فرزند در ستون چپ)
-    const x2 = conn.toCard.x + conn.toCard.w;
-    const y2 = conn.toCard.y + conn.toCard.h * tPort;
-
-    // رنگ خط بر اساس وضعیت درس مقصد
-    let strokeColor = hexToRgba(pal.content, 0.22);
-    let arrowColor = hexToRgba(pal.content, 0.35);
-    let lineWidth = 1.5;
-
-    if (conn.status === 'passed') {
-      strokeColor = hexToRgba('#10b981', 0.6);
-      arrowColor = '#10b981';
-      lineWidth = 2;
-    } else if (conn.status === 'enrolled') {
-      strokeColor = hexToRgba(pal.accent, 0.75);
-      arrowColor = pal.accent;
-      lineWidth = 2.2;
-    } else if (conn.status === 'available') {
-      strokeColor = hexToRgba('#eab308', 0.7);
-      arrowColor = '#eab308';
-      lineWidth = 2;
+    ctx.save();
+    if (isCrit) {
+      ctx.shadowColor = hexToRgba(pal.accent, 0.45);
+      ctx.shadowBlur = 14;
     }
+    ctx.fillStyle = hexToRgba(pal.surface, pal.isLight ? 0.96 : 0.84);
+    roundRect(ctx, pos.x, pos.y, pos.w, pos.h, 16);
+    ctx.fill();
+    ctx.restore();
 
-    const dx = (x1 - x2) * 0.45;
-
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.bezierCurveTo(x1 - dx, y1, x2 + dx, y2, x2, y2);
-    ctx.strokeStyle = strokeColor;
-    ctx.lineWidth = lineWidth;
+    ctx.strokeStyle = isCrit ? pal.accent : hexToRgba(vis.color, 0.48);
+    ctx.lineWidth = isCrit ? 2.2 : 1.3;
+    roundRect(ctx, pos.x, pos.y, pos.w, pos.h, 16);
     ctx.stroke();
 
-    // رسم سرپیکان فلش تمیز به سمت کارت مقصد (جهت چپ)
-    ctx.beginPath();
-    ctx.moveTo(x2, y2);
-    ctx.lineTo(x2 + 7, y2 - 4.5);
-    ctx.lineTo(x2 + 7, y2 + 4.5);
-    ctx.closePath();
-    ctx.fillStyle = arrowColor;
+    ctx.fillStyle = vis.color;
+    roundRect(ctx, pos.x + pos.w - 6, pos.y + 10, 4, pos.h - 20, 2);
     ctx.fill();
-  });
 
-  // ۶. نوار راهنمای وضعیت‌ها و فوتر رسمی سروستان
-  const footerY = 1010;
-  const footerH = 50;
-  ctx.fillStyle = pal.surface;
-  roundRect(ctx, MARGIN, footerY, CONTENT_W, footerH, 16);
-  ctx.fill();
-  ctx.strokeStyle = hexToRgba(pal.surface2, 0.9);
-  ctx.lineWidth = 1;
-  ctx.stroke();
+    if (inDegreeDrawn.has(code)) {
+      ctx.beginPath();
+      ctx.arc(pos.x + pos.w, pos.y + pos.h / 2, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = isCrit ? pal.accent : pal.primary;
+      ctx.fill();
+    }
+    if (outDegreeDrawn.has(code)) {
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y + pos.h / 2, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = isCrit ? pal.accent : pal.primary;
+      ctx.fill();
+    }
 
-  // راست فوتر: راهنمای وضعیت رنگ‌ها
-  const legends = [
-    { icon: '✓', label: 'گذرانده', color: '#10b981' },
-    { icon: '⏳', label: 'در حال اخذ (ترم جاری)', color: pal.accent },
-    { icon: '⭐', label: 'مجاز به اخذ ترم بعد', color: '#eab308' },
-    { icon: '🔒', label: 'قفل (پیش‌نیاز مانده)', color: pal.muted },
-  ];
+    drawVectorStatusIcon(ctx, vis.kind, pos.x + pos.w - 22, pos.y + 24, 15, vis.color);
 
-  let legX = W - MARGIN - 20;
-  legends.forEach((lg) => {
+    ctx.direction = 'rtl';
     ctx.textAlign = 'right';
-    ctx.font = 'bold 12.5px Arad, "Arad", sans-serif';
-    ctx.fillStyle = lg.color;
-    const txt = `${lg.icon} ${lg.label}`;
-    ctx.fillText(txt, legX, footerY + 31);
-    legX -= ctx.measureText(txt).width + 36;
+    ctx.fillStyle = pal.content;
+    ctx.font = '900 13.5px Arad, "Arad", sans-serif';
+    const titleLines = wrapCourseTitle(ctx, toPersianCourseName(c.name), pos.w - 58, 2);
+    titleLines.forEach((ln, li) => {
+      ctx.fillText(ln, pos.x + pos.w - 38, pos.y + 27 + li * 19);
+    });
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = pal.muted;
+    ctx.font = 'bold 11.5px Arad, "Arad", sans-serif';
+    ctx.fillText(`${toFaDigits(c.units || 0)} واحد`, pos.x + pos.w - 16, pos.y + pos.h - 14);
+
+    if (isCrit) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = pal.accent;
+      ctx.font = '900 10.5px Arad, "Arad", sans-serif';
+      ctx.fillText('مسیر بحرانی', pos.x + pos.w / 2, pos.y + pos.h - 14);
+    }
+
+    if (vis.kind === 'passed' && c.bestGrade != null && !anonymous) {
+      const gText = toFaDigits(c.bestGrade);
+      ctx.fillStyle = hexToRgba('#10b981', 0.16);
+      roundRect(ctx, pos.x + 12, pos.y + pos.h - 30, 44, 21, 7);
+      ctx.fill();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#10b981';
+      ctx.font = '900 11.5px Arad, "Arad", sans-serif';
+      ctx.fillText(gText, pos.x + 34, pos.y + pos.h - 15);
+    }
   });
 
-  // چپ فوتر: متن برندینگ سروستان
-  const footerText = `تولیدشده با سروستان · دستیار هوشمند ${getUniversityName()} (نسخه آزمایشی چارت)`;
-  ctx.textAlign = 'left';
-  ctx.font = 'bold 13px Arad, "Arad", sans-serif';
-  ctx.fillStyle = pal.content;
-  ctx.fillText(footerText, MARGIN + 42, footerY + 31);
+  // نوار دروس مستقل و عمومی (درجه ۰ — بدون حذف هیچ درسی)
+  if (independentCourses.length > 0) {
+    const indY = GRAPH_TOP + GRAPH_H;
+    ctx.fillStyle = hexToRgba(pal.surface, pal.isLight ? 0.9 : 0.65);
+    roundRect(ctx, MARGIN, indY, CONTENT_W, IND_H, 20);
+    ctx.fill();
+    ctx.strokeStyle = hexToRgba(pal.content, 0.12);
+    ctx.lineWidth = 1;
+    ctx.stroke();
 
-  drawSarvLogo(ctx, MARGIN + 24, footerY + footerH / 2, 18, pal.primary);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = pal.content;
+    ctx.font = '900 16px Arad, "Arad", sans-serif';
+    ctx.fillText(`دروس مستقل و عمومی (${toFaDigits(independentCourses.length)})`, W - MARGIN - 24, indY + 32);
+
+    const chipGap = 12;
+    const chipW = Math.floor((CONTENT_W - 48 - (IND_COLS - 1) * chipGap) / IND_COLS);
+    independentCourses.forEach((c, idx) => {
+      const row = Math.floor(idx / IND_COLS);
+      const col = idx % IND_COLS;
+      const cx = W - MARGIN - 24 - (col + 1) * chipW - col * chipGap;
+      const cy = indY + 50 + row * 50;
+      const vis = getCourseVisualStatus(c, pal);
+
+      ctx.fillStyle = hexToRgba(pal.base, pal.isLight ? 0.85 : 0.6);
+      roundRect(ctx, cx, cy, chipW, 38, 11);
+      ctx.fill();
+      ctx.strokeStyle = hexToRgba(vis.color, 0.45);
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
+      drawVectorStatusIcon(ctx, vis.kind, cx + chipW - 16, cy + 19, 12, vis.color);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = pal.content;
+      ctx.font = 'bold 12px Arad, "Arad", sans-serif';
+      const label = wrapCourseTitle(ctx, toPersianCourseName(c.name), chipW - 70, 1)[0];
+      ctx.fillText(label, cx + chipW - 30, cy + 23);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = pal.muted;
+      ctx.font = 'bold 11px Arad, "Arad", sans-serif';
+      ctx.fillText(toFaDigits(c.units || 0), cx + 10, cy + 23);
+    });
+  }
+
+  // فوتر با راهنمای وکتور وضعیت و برندینگ سروستان
+  const footerY = H - MARGIN - FOOTER_H + 18;
+  ctx.fillStyle = hexToRgba(pal.surface, pal.isLight ? 0.92 : 0.72);
+  roundRect(ctx, MARGIN, footerY, CONTENT_W, FOOTER_H, 18);
+  ctx.fill();
+
+  const legends = [
+    { kind: 'passed', label: 'گذرانده', color: '#10b981' },
+    { kind: 'enrolled', label: 'ترم جاری', color: pal.accent },
+    { kind: 'available', label: 'مجاز ترم بعد', color: pal.primary },
+    { kind: 'locked', label: 'قفل', color: pal.muted },
+  ];
+  let legX = W - MARGIN - 28;
+  legends.forEach((lg) => {
+    drawVectorStatusIcon(ctx, lg.kind, legX - 8, footerY + FOOTER_H / 2, 14, lg.color);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = lg.color;
+    ctx.font = 'bold 14px Arad, "Arad", sans-serif';
+    ctx.fillText(lg.label, legX - 24, footerY + FOOTER_H / 2 + 5);
+    legX -= ctx.measureText(lg.label).width + 64;
+  });
+
+  drawSarvLogo(ctx, MARGIN + 28, footerY + FOOTER_H / 2, 20, pal.primary);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = pal.content;
+  ctx.font = 'bold 15px Arad, "Arad", sans-serif';
+  ctx.fillText(`تولیدشده با سروستان · ${sUni}`, MARGIN + 56, footerY + FOOTER_H / 2 + 5);
 
   return canvas;
 }

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { X, Clock, ChevronUp, ChevronDown, Check } from 'lucide-react';
 import { toFaDigits } from '../utils/faDigits';
 
@@ -152,6 +153,7 @@ export default function SarvTimePickerModal({
   onClose,
   onConfirm,
 }) {
+  useBodyScrollLock(Boolean(isOpen));
   const [hour, setHour] = useState('14');
   const [minute, setMinute] = useState('00');
 

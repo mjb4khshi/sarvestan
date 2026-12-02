@@ -1,6 +1,5 @@
 import { BatteryCharging, Gauge, Sparkles } from 'lucide-react';
 import { ANIMATION_LEVELS } from '../services/animationSettings';
-import LiquidGlassSurface from './LiquidGlassSurface';
 
 const LEVEL_ICONS = {
   0: BatteryCharging,
@@ -20,10 +19,9 @@ export default function AnimationLevelSelector({ value = 1, onChange }) {
 
   return (
     <div className="space-y-2.5">
-      <LiquidGlassSurface
+      <div
         dir="rtl"
-        className="relative rounded-2xl p-1 border border-base-500/40 [[datatheme*='sharp']_&]:rounded-none"
-        fallbackClassName="relative rounded-2xl bg-base-500/20 border border-base-500/35 p-1 [[datatheme*='sharp']_&]:rounded-none"
+        className="relative rounded-2xl bg-base-500/20 border border-base-500/35 p-1 [[datatheme*='sharp']_&]:rounded-none"
       >
         <div className="relative grid grid-cols-3 items-center">
           {/* پیل لغزنده خالص GPU با translate3d */}
@@ -59,7 +57,7 @@ export default function AnimationLevelSelector({ value = 1, onChange }) {
             );
           })}
         </div>
-      </LiquidGlassSurface>
+      </div>
 
       <div className="flex items-center justify-between gap-2 px-1">
         <p className="text-[10.5px] text-neutral leading-relaxed">{activeMeta.subtitle}</p>

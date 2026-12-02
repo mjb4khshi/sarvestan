@@ -16,6 +16,7 @@ import {
 import {
   parseF1825,
   parseF1809,
+  parseF1809PersonalDetails,
   parseF6524,
   parseF1814CurriculumStats,
   parseReport78Schedule,
@@ -24,6 +25,8 @@ import {
   parseReport428Exams,
   parseReport77,
   parseReport284Curriculum,
+  parseReport272Curriculum,
+  parseLivePrereqProgram,
   parseReport107Rules,
   examsFromRegistration,
 } from './parsers';
@@ -64,6 +67,7 @@ const URLS = {
   get f1825() { return serviceUrl('/frm/F1825_PROCESS_STDTOTALINFOTrmStat_BEH/F1825_PROCESS_STDTOTALINFOTrmStat_BEH.svc/'); },
   get f1825rr() { return serviceUrl('/frm/F1825_PROCESS_STDTOTALINFO_BEH/F1825_PROCESS_STDTOTALINFO_BEH.svc/'); },
   get f1809() { return serviceUrl('/frm/F1809_PROCESS_STD_Personally_BH/F1809_PROCESS_STD_Personally_BH.svc/'); },
+  get f1809Details() { return serviceUrl('/frm/F1809_PROCESS_STD_Personally/F1809_PROCESS_STD_Personally.svc/'); },
   get f6524() { return serviceUrl('/frm/F6524_PROCESS_DASHBOARD_BEH/F6524_PROCESS_DASHBOARD_BEH.svc/'); },
   get f1814() { return serviceUrl('/frm/F1814_PROCESS_STDAllCrs/F1814_PROCESS_STDAllCrs.svc/'); },
   get viewReport() { return serviceUrl('/frm/BAS0237_CMP_ViewReport/BAS0237_CMP_ViewReport.svc/'); },
@@ -139,7 +143,13 @@ function mergeProfile(partial) {
   for (const [k, v] of Object.entries(partial || {})) {
     if (v !== undefined && v !== null && v !== '') clean[k] = v;
   }
-  updatePart({ profile: { ...fallback, ...(prev || {}), ...clean } });
+  const basePrev = prev ? { ...prev } : {};
+  const incomingSid = partial?.studentId || partial?.auwId;
+  if (prev?.studentId && incomingSid && String(prev.studentId) !== String(incomingSid)) {
+    delete basePrev.birthDate;
+    delete basePrev.firstName;
+  }
+  updatePart({ profile: { ...fallback, ...basePrev, ...clean } });
 }
 
 /**
@@ -290,6 +300,78 @@ export async function fetchPersonal() {
   return parsed;
 }
 
+/** F1809_PROCESS_STD_Personally (فرم ۱۱۱۲۱) — استخراج بی‌صدای تاریخ تولد و نام کوچک */
+export async function fetchPersonalDetails() {
+  const auwId = getAuwId();
+  if (!auwId) return null;
+
+  let seq = nextSeq();
+  const navRes = await navForm(11121, {
+    cmpId: 110331,
+    fop: `<row FTYPE="0" FID="11121"><Parm><row STDNO="${auwId}"/></Parm></row>`,
+    ft: '0',
+  });
+  if (navRes?.oaut?.rp?.seq) seq = String(navRes.oaut.rp.seq);
+  const navErr = extractBehestanError(navRes);
+  if (navErr) return { error: navErr };
+
+  const txt00 = await enqueuePost(URLS.f1809Details, {
+    rp: { ...RP_BASE(seq), f: '11121', c: '110331' },
+    r: {},
+    act: '00',
+    MaxHlp: 200,
+    t: getTicket(),
+  });
+  const data00 = parseJsonSafe(txt00);
+  if (!data00) return null;
+  const err00 = extractBehestanError(data00);
+  if (err00) return { error: err00 };
+
+  const aheo = data00?.outpar?.AHeo || auwId;
+  const aheoXml = String(data00?.outpar?.AHeo_xml || '');
+  const descMatch = aheoXml.match(/ID_desc="([^"]*)"/);
+  let fallbackName = '';
+  let prevBirthDate = '';
+  try {
+    const p = JSON.parse(localStorage.getItem('sarvestan_live_profile') || 'null');
+    fallbackName = p?.fullName || '';
+    prevBirthDate = p?.birthDate || '';
+  } catch {}
+  const desc = descMatch ? descMatch[1] : fallbackName;
+
+  const txt08 = await enqueuePost(URLS.f1809Details, {
+    rp: { ...RP_BASE(seq), f: '11121', c: '110331' },
+    r: {
+      AHeo: aheo,
+      AHeo_xml: `<row _LMustCI="1" _LkId="${aheo}" ID="${aheo}" ID_desc="${desc}" ID_tip="${aheo}"></row>`,
+    },
+    act: '08',
+    MaxHlp: 200,
+    t: getTicket(),
+  });
+  const data08 = parseJsonSafe(txt08);
+  if (!data08) return null;
+  const err08 = extractBehestanError(data08);
+  if (err08) return { error: err08 };
+
+  const parsed = parseF1809PersonalDetails(data08);
+  if (parsed.birthDate || parsed.firstName) {
+    mergeProfile({
+      birthDate: parsed.birthDate || undefined,
+      firstName: parsed.firstName || undefined,
+    });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('sarvBirthdayUpdated'));
+    }
+    if (parsed.birthDate && parsed.birthDate !== prevBirthDate) {
+      import('../classAlarms')
+        .then((m) => m.scheduleSpecialDayReminders?.())
+        .catch(() => {});
+    }
+  }
+  return parsed;
+}
+
 /** F6524 — گردش‌کار (AVsa = شناسهٔ کاربر UId — نه شمارهٔ دانشجویی) */
 export async function fetchWorkflows() {
   const userId = getUserId();
@@ -351,15 +433,34 @@ export async function fetchCurriculumStats() {
   return stats;
 }
 
-/** ViewReport — 78 / 88 / 428 / 284 / 77 / 107 */
-export async function fetchViewReport(formCode, termOrOptions) {
+/** نقشه گزارش‌های چارت و برنامه پیشنهادی زنده برای هر دانشگاه */
+export const UNIVERSITY_CURRICULUM_REPORTS = {
+  kntu: { curriculumForm: '284', curriculumBmv: '<Root/>', prereqForm: null },
+  aut: { curriculumForm: '284', curriculumBmv: '<Root/>', prereqForm: null },
+  sbu: {
+    curriculumForm: '272',
+    curriculumBmv: '<Root><N id="2" ft="7" fs="0" M="0" F="0"/><N id="4" ft="7" fs="0" M="0" F="0"/><N id="6" ft="7" fs="0" M="0" F="0"/><N id="8" ft="7" fs="0" M="2" F="2"/><N id="20" ft="7" fs="0" M="2" F="2"/><N id="25" ft="7" fs="0" M="2" F="2"/><N id="30" ft="7" fs="0" M="1" F="1"/><N id="40" ft="7" fs="0"/><N id="41" ft="7" fs="0"/><N id="42" ft="7" fs="0"/></Root>',
+    prereqForm: '271',
+    prereqBmv: '<Root/>',
+  },
+  ut: {
+    curriculumForm: '1272',
+    curriculumBmv: '<Root><N id="2" ft="7" fs="0" M="0" F="0"/><N id="4" ft="7" fs="0" M="0" F="0"/><N id="6" ft="7" fs="0" M="0" F="0"/><N id="8" ft="7" fs="0" M="2" F="2"/><N id="18" ft="7" fs="0" M="2" F="2"/><N id="20" ft="7" fs="0" M="2" F="2"/><N id="40" ft="7" fs="0"/><N id="41" ft="7" fs="0"/><N id="42" ft="7" fs="0"/></Root>',
+    prereqForm: '1225',
+    prereqBmv: '<Root/>',
+  },
+};
+
+/** ViewReport — 78 / 88 / 428 / 284 / 272 / 1272 / 271 / 1225 / 77 / 107 */
+export async function fetchViewReport(formCode, termOrOptions, extraOptions = {}) {
   const opts =
     termOrOptions && typeof termOrOptions === 'object'
-      ? termOrOptions
-      : { term: termOrOptions ?? null };
+      ? { ...termOrOptions, ...extraOptions }
+      : { term: termOrOptions ?? null, ...extraOptions };
   const term = opts.term ?? null;
   const bmuXml = opts.bmuXml || '<Root/>';
   const bmvXml =
+    opts.customBmv ||
     opts.bmvXml ||
     (term ? `<Root><N id="4" ft="7" fs="0" M="${term}" F="${term}"/></Root>` : '<Root/>');
   const forceMultiFilterSort = Boolean(opts.forceMultiFilterSort);
@@ -491,6 +592,33 @@ export async function fetchViewReport(formCode, termOrOptions) {
     const report = parseReport284Curriculum(outpar);
     if (report) updatePart({ curriculumReport: report });
     return { report, outpar };
+  }
+  if (String(formCode) === '272' || String(formCode) === '1272') {
+    const report = parseReport272Curriculum(outpar, String(formCode));
+    if (report) {
+      updatePart({ curriculumReport: report });
+      if (report.birthDate) {
+        let prevBirthDate = '';
+        try {
+          prevBirthDate = JSON.parse(localStorage.getItem('sarvestan_live_profile') || 'null')?.birthDate || '';
+        } catch {}
+        if (!prevBirthDate) {
+          mergeProfile({ birthDate: report.birthDate });
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('sarvBirthdayUpdated'));
+          }
+          import('../classAlarms')
+            .then((m) => m.scheduleSpecialDayReminders?.())
+            .catch(() => {});
+        }
+      }
+    }
+    return { report, outpar };
+  }
+  if (String(formCode) === '271' || String(formCode) === '1225') {
+    const graph = parseLivePrereqProgram(outpar, String(formCode));
+    if (graph) updatePart({ prereqGraph: graph });
+    return { graph, outpar };
   }
   if (String(formCode) === '77') {
     // وضعیت دروس، اساتید و لیست انتظار — غنی‌سازی برنامه هفتگی با نام استاد و واحد

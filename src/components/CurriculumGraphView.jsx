@@ -6,58 +6,54 @@ import {
   Sparkles,
   Layers,
   Network,
-  ZoomIn,
-  ZoomOut,
   Maximize2,
   Flame,
   AlertTriangle,
-  Eye,
   Info,
   X,
 } from 'lucide-react';
 import { toFaDigits, toPersianCourseName } from '../utils/faDigits';
 import { ELIGIBILITY_STATUS } from '../services/curriculum/canonicalSchema.js';
 
+const MIN_SCALE = 0.35;
+const MAX_SCALE = 1.6;
+const DRAG_THRESHOLD_PX = 6;
+
+const clampScale = (s) => Math.max(MIN_SCALE, Math.min(MAX_SCALE, s));
+
 const STATUS_STYLE = {
   [ELIGIBILITY_STATUS.PASSED]: {
     badge: 'پاس',
-    colorVar: 'var(--theme-color-success)',
     borderClass: 'border-success/45 bg-success/10',
     pillClass: 'bg-success-soft text-success',
   },
   [ELIGIBILITY_STATUS.ENROLLED]: {
     badge: 'در حال اخذ',
-    colorVar: 'var(--theme-color-accent)',
     borderClass: 'border-accent/50 bg-accent/10',
     pillClass: 'bg-accent-soft text-accent',
   },
   [ELIGIBILITY_STATUS.AVAILABLE]: {
     badge: 'قابل اخذ',
-    colorVar: 'var(--theme-color-primary)',
     borderClass: 'border-primary/50 bg-primary/10',
     pillClass: 'bg-primary-soft text-primary',
   },
   [ELIGIBILITY_STATUS.AVAILABLE_WITH_COREQ]: {
     badge: 'با هم‌نیاز',
-    colorVar: 'var(--theme-color-info)',
     borderClass: 'border-info/50 bg-info/10',
     pillClass: 'bg-base-500/30 text-base-content',
   },
   [ELIGIBILITY_STATUS.AVAILABLE_VIA_FAILED_PREREQ]: {
     badge: 'شرط ردی',
-    colorVar: 'var(--theme-color-warn)',
-    borderClass: 'border-warning/50 bg-warning/10',
-    pillClass: 'bg-base-500/30 text-warning',
+    borderClass: 'border-warn/50 bg-warn/10',
+    pillClass: 'bg-base-500/30 text-warn',
   },
   [ELIGIBILITY_STATUS.CONFLICTED]: {
     badge: 'متضاد',
-    colorVar: 'var(--theme-color-danger)',
     borderClass: 'border-danger/60 bg-danger/10',
     pillClass: 'bg-base-500/30 text-danger',
   },
   [ELIGIBILITY_STATUS.LOCKED]: {
     badge: 'قفل',
-    colorVar: 'var(--theme-color-neutral)',
     borderClass: 'border-base-500/35 bg-base-500/15 opacity-80',
     pillClass: 'bg-base-500/30 text-neutral',
   },
@@ -71,18 +67,30 @@ export default function CurriculumGraphView({
   onSelectCourseDetails,
 }) {
   const [columnMode, setColumnMode] = useState('dag'); // 'dag' | 'categories'
-  const [viewFilter, setViewFilter] = useState('all'); // 'all' | 'eligible' | 'critical' | 'locked' | 'conflicted'
-  const [edgeMode, setEdgeMode] = useState('focus'); // 'focus' | 'eligible' | 'all'
-  const [highlightCritical, setHighlightCritical] = useState(true);
+  const [viewFilter, setViewFilter] = useState('all'); // 'all' | 'eligible' | 'critical' | 'locked'
   const [selectedNodeCode, setSelectedNodeCode] = useState(null);
   const [hoveredNodeCode, setHoveredNodeCode] = useState(null);
-  const [zoom, setZoom] = useState(1);
+  const [hasUserMoved, setHasUserMoved] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
 
-  const scrollViewportRef = useRef(null);
+  const viewportRef = useRef(null);
   const canvasRef = useRef(null);
   const cardRefs = useRef({});
+  const viewRef = useRef({ tx: 0, ty: 0, scale: 1 });
+  const dragStateRef = useRef(null);
+  const pinchStateRef = useRef(null);
+  const lastTapRef = useRef(0);
+  const suppressClickRef = useRef(false);
+
   const [svgLines, setSvgLines] = useState([]);
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
+
+  const applyTransform = useCallback((tx, ty, scale) => {
+    viewRef.current = { tx, ty, scale };
+    if (canvasRef.current) {
+      canvasRef.current.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+    }
+  }, []);
 
   const resolvedCourseMap = useMemo(() => {
     const map = new Map();
@@ -103,7 +111,6 @@ export default function CurriculumGraphView({
     [graph?.criticalPathCodes],
   );
 
-  // ستون‌های واقعی DAG (بدون سقف ۴ ستون) یا دسته‌بندی‌های سرفصل ۲۸۴
   const columns = useMemo(() => {
     const matchesFilter = (c) => {
       if (!c) return false;
@@ -117,7 +124,6 @@ export default function CurriculumGraphView({
       }
       if (viewFilter === 'critical') return criticalSet.has(c.code);
       if (viewFilter === 'locked') return st === ELIGIBILITY_STATUS.LOCKED;
-      if (viewFilter === 'conflicted') return st === ELIGIBILITY_STATUS.CONFLICTED;
       return true;
     };
 
@@ -156,14 +162,12 @@ export default function CurriculumGraphView({
         .filter((col) => col.courses.length > 0);
     }
 
-    // Fallback ساده در نبود ساختار DAG
     const allList = [...resolvedCourseMap.values()].filter(matchesFilter);
     return allList.length
       ? [{ id: 'layer-0', title: 'فهرست دروس چارت', desc: `${toFaDigits(allList.length)} درس`, courses: allList }]
       : [];
   }, [columnMode, categories, graph?.dagLayers, resolvedCourseMap, viewFilter, criticalSet]);
 
-  // مجموعه گره‌های متصل به گره فعال برای برجسته‌سازی
   const activeConnectedCodes = useMemo(() => {
     const related = new Set();
     if (!activeCode) return related;
@@ -175,7 +179,7 @@ export default function CurriculumGraphView({
     return related;
   }, [activeCode, graph?.edges]);
 
-  // محاسبه مختصات SVG برای تمام یال‌های انتخاب‌شده (بدون محدودیت ۱۶ یال)
+  // محاسبه مختصات یال‌های SVG فقط هنگام تغییر چیدمان یا فیلتر (هرگز در زمان Pan/Zoom)
   const recomputeEdges = useCallback(() => {
     const canvasEl = canvasRef.current;
     if (!canvasEl) {
@@ -188,27 +192,15 @@ export default function CurriculumGraphView({
     const unscaledH = canvasEl.scrollHeight || canvasEl.offsetHeight || 0;
     setCanvasSize({ width: unscaledW, height: unscaledH });
 
+    const safeScale = viewRef.current.scale > 0 ? viewRef.current.scale : 1;
     const allEdges = graph?.edges || [];
-    const safeZoom = zoom > 0 ? zoom : 1;
 
     const visibleEdges = allEdges.filter((e) => {
       if (!cardRefs.current[e.from] || !cardRefs.current[e.to]) return false;
       if (activeCode) {
         return e.from === activeCode || e.to === activeCode;
       }
-      if (edgeMode === 'all') return true;
-      if (edgeMode === 'eligible') {
-        const toCourse = resolvedCourseMap.get(e.to);
-        const st = toCourse?.eligibilityStatus || toCourse?.status;
-        const isTargetEligible =
-          st === ELIGIBILITY_STATUS.AVAILABLE ||
-          st === ELIGIBILITY_STATUS.AVAILABLE_WITH_COREQ ||
-          st === ELIGIBILITY_STATUS.AVAILABLE_VIA_FAILED_PREREQ ||
-          st === ELIGIBILITY_STATUS.ENROLLED;
-        return isTargetEligible || (highlightCritical && criticalSet.has(e.from) && criticalSet.has(e.to));
-      }
-      // حالت 'focus' بدون گره انتخابی: مسیر بحرانی + یال‌های دروس مجاز برای ترم بعد
-      const isCritEdge = highlightCritical && criticalSet.has(e.from) && criticalSet.has(e.to) && e.kind === 'prereq';
+      const isCritEdge = criticalSet.has(e.from) && criticalSet.has(e.to) && e.kind === 'prereq';
       const toCourse = resolvedCourseMap.get(e.to);
       const st = toCourse?.eligibilityStatus || toCourse?.status;
       const isNextReady =
@@ -228,15 +220,15 @@ export default function CurriculumGraphView({
       const r1 = fromEl.getBoundingClientRect();
       const r2 = toEl.getBoundingClientRect();
 
-      const fromLeft = (r1.left - canvasRect.left) / safeZoom;
-      const fromRight = (r1.right - canvasRect.left) / safeZoom;
-      const fromTop = (r1.top - canvasRect.top) / safeZoom;
-      const fromH = r1.height / safeZoom;
+      const fromLeft = (r1.left - canvasRect.left) / safeScale;
+      const fromRight = (r1.right - canvasRect.left) / safeScale;
+      const fromTop = (r1.top - canvasRect.top) / safeScale;
+      const fromH = r1.height / safeScale;
 
-      const toLeft = (r2.left - canvasRect.left) / safeZoom;
-      const toRight = (r2.right - canvasRect.left) / safeZoom;
-      const toTop = (r2.top - canvasRect.top) / safeZoom;
-      const toH = r2.height / safeZoom;
+      const toLeft = (r2.left - canvasRect.left) / safeScale;
+      const toRight = (r2.right - canvasRect.left) / safeScale;
+      const toTop = (r2.top - canvasRect.top) / safeScale;
+      const toH = r2.height / safeScale;
 
       let x1;
       let y1;
@@ -245,7 +237,6 @@ export default function CurriculumGraphView({
       let pathD;
 
       if (fromLeft > toRight - 8) {
-        // جریان RTL استاندارد: پیش‌نیاز در ستون راست -> مقصد در ستون چپ
         x1 = fromLeft;
         y1 = fromTop + fromH * 0.5;
         x2 = toRight;
@@ -260,7 +251,6 @@ export default function CurriculumGraphView({
         const dx = (x2 - x1) * 0.45;
         pathD = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
       } else {
-        // هم‌ستون (مثلاً هم‌نیازها در یک لایه)
         x1 = fromLeft + 18;
         x2 = toLeft + 18;
         if (fromTop < toTop) {
@@ -274,7 +264,7 @@ export default function CurriculumGraphView({
         pathD = `M ${x1} ${y1} C ${curveX} ${y1}, ${curveX} ${y2}, ${x2} ${y2}`;
       }
 
-      const isCrit = highlightCritical && criticalSet.has(e.from) && criticalSet.has(e.to) && e.kind === 'prereq';
+      const isCrit = criticalSet.has(e.from) && criticalSet.has(e.to) && e.kind === 'prereq';
       computed.push({
         key: `${e.from}->${e.to}:${e.kind}:${idx}`,
         from: e.from,
@@ -290,12 +280,40 @@ export default function CurriculumGraphView({
     }
 
     setSvgLines(computed);
-  }, [graph?.edges, zoom, activeCode, edgeMode, resolvedCourseMap, highlightCritical, criticalSet]);
+  }, [graph?.edges, activeCode, resolvedCourseMap, criticalSet]);
 
+  const fitToView = useCallback(() => {
+    const vp = viewportRef.current;
+    const cv = canvasRef.current;
+    if (!vp || !cv || !cv.scrollWidth || !cv.scrollHeight) {
+      applyTransform(0, 0, 1);
+      setHasUserMoved(false);
+      return;
+    }
+    const vpW = Math.max(200, vp.clientWidth - 20);
+    const vpH = Math.max(200, vp.clientHeight - 20);
+    const cw = cv.scrollWidth;
+    const ch = cv.scrollHeight;
+    const nextScale = clampScale(Math.min(vpW / cw, vpH / ch, 1));
+    const tx = (vp.clientWidth - cw * nextScale) / 2;
+    const ty = Math.max(10, (vp.clientHeight - ch * nextScale) / 2);
+    applyTransform(tx, ty, nextScale);
+    setHasUserMoved(false);
+  }, [applyTransform]);
+
+  // فیت خودکار فقط هنگام باز شدن یا تغییر چیدمان/فیلتر (هرگز روی هاور یا انتخاب درس)
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      fitToView();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [fitToView, columns]);
+
+  // محاسبه یال‌ها هنگام تغییر چیدمان/فیلتر/گره فعال
   useEffect(() => {
     const id = requestAnimationFrame(recomputeEdges);
     return () => cancelAnimationFrame(id);
-  }, [recomputeEdges, columns, zoom]);
+  }, [recomputeEdges, columns]);
 
   useEffect(() => {
     const onResize = () => recomputeEdges();
@@ -303,15 +321,174 @@ export default function CurriculumGraphView({
     return () => window.removeEventListener('resize', onResize);
   }, [recomputeEdges]);
 
-  const handleFitZoom = () => {
-    const vp = scrollViewportRef.current;
-    const cv = canvasRef.current;
-    if (!vp || !cv || !cv.scrollWidth) {
-      setZoom(1);
+  // زوم نرم با چرخ ماوس و Pinch ترک‌پد حول موقعیت اشاره‌گر
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return undefined;
+    const onWheel = (e) => {
+      e.preventDefault();
+      const rect = vp.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const { tx, ty, scale } = viewRef.current;
+      const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.008 : 0.0018));
+      const nextScale = clampScale(scale * factor);
+      if (nextScale === scale) return;
+      const ratio = nextScale / scale;
+      const nextTx = mx - (mx - tx) * ratio;
+      const nextTy = my - (my - ty) * ratio;
+      applyTransform(nextTx, nextTy, nextScale);
+      setHasUserMoved(true);
+    };
+    vp.addEventListener('wheel', onWheel, { passive: false });
+    return () => vp.removeEventListener('wheel', onWheel);
+  }, [applyTransform]);
+
+  // کشیدن با ماوس (Desktop Pan) با آستانه ۶ پیکسل
+  useEffect(() => {
+    const onMouseMove = (e) => {
+      const ds = dragStateRef.current;
+      if (!ds) return;
+      const dx = e.clientX - ds.startX;
+      const dy = e.clientY - ds.startY;
+      if (!ds.moved && Math.hypot(dx, dy) > DRAG_THRESHOLD_PX) {
+        ds.moved = true;
+        setIsDragging(true);
+        setHasUserMoved(true);
+      }
+      if (ds.moved) {
+        applyTransform(ds.startTx + dx, ds.startTy + dy, viewRef.current.scale);
+      }
+    };
+    const onMouseUp = () => {
+      const ds = dragStateRef.current;
+      if (!ds) return;
+      if (ds.moved) {
+        suppressClickRef.current = true;
+        setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 0);
+      }
+      dragStateRef.current = null;
+      setIsDragging(false);
+    };
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, [applyTransform]);
+
+  const handleMouseDown = (e) => {
+    if (e.button !== 0) return;
+    dragStateRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      startTx: viewRef.current.tx,
+      startTy: viewRef.current.ty,
+      moved: false,
+    };
+  };
+
+  const handleTouchStart = (e) => {
+    if (e.touches.length === 1) {
+      const t = e.touches[0];
+      pinchStateRef.current = null;
+      dragStateRef.current = {
+        startX: t.clientX,
+        startY: t.clientY,
+        startTx: viewRef.current.tx,
+        startTy: viewRef.current.ty,
+        moved: false,
+      };
+    } else if (e.touches.length === 2) {
+      dragStateRef.current = null;
+      const vp = viewportRef.current;
+      if (!vp) return;
+      const rect = vp.getBoundingClientRect();
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      const dist0 = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1;
+      const mx0 = (t1.clientX + t2.clientX) / 2 - rect.left;
+      const my0 = (t1.clientY + t2.clientY) / 2 - rect.top;
+      pinchStateRef.current = {
+        dist0,
+        mx0,
+        my0,
+        tx0: viewRef.current.tx,
+        ty0: viewRef.current.ty,
+        scale0: viewRef.current.scale,
+      };
+    }
+  };
+
+  const handleTouchMove = (e) => {
+    if (e.touches.length === 2 && pinchStateRef.current) {
+      const vp = viewportRef.current;
+      if (!vp) return;
+      const rect = vp.getBoundingClientRect();
+      const ps = pinchStateRef.current;
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      const dist1 = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || ps.dist0;
+      const mx1 = (t1.clientX + t2.clientX) / 2 - rect.left;
+      const my1 = (t1.clientY + t2.clientY) / 2 - rect.top;
+      const nextScale = clampScale(ps.scale0 * (dist1 / ps.dist0));
+      const nextTx = mx1 - ((ps.mx0 - ps.tx0) / ps.scale0) * nextScale;
+      const nextTy = my1 - ((ps.my0 - ps.ty0) / ps.scale0) * nextScale;
+      applyTransform(nextTx, nextTy, nextScale);
+      setHasUserMoved(true);
       return;
     }
-    const fit = Math.max(0.55, Math.min(1, (vp.clientWidth - 16) / cv.scrollWidth));
-    setZoom(Number(fit.toFixed(2)));
+    if (e.touches.length === 1 && dragStateRef.current) {
+      const ds = dragStateRef.current;
+      const t = e.touches[0];
+      const dx = t.clientX - ds.startX;
+      const dy = t.clientY - ds.startY;
+      if (!ds.moved && Math.hypot(dx, dy) > DRAG_THRESHOLD_PX) {
+        ds.moved = true;
+        setHasUserMoved(true);
+      }
+      if (ds.moved) {
+        applyTransform(ds.startTx + dx, ds.startTy + dy, viewRef.current.scale);
+      }
+    }
+  };
+
+  const handleTouchEnd = (e) => {
+    if (e.touches.length === 0) {
+      const ds = dragStateRef.current;
+      if (ds && ds.moved) {
+        suppressClickRef.current = true;
+        setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 0);
+      } else if (ds && !ds.moved && !pinchStateRef.current) {
+        const isOnCard = Boolean(e.target?.closest?.('[data-graph-node="true"]'));
+        if (!isOnCard) {
+          const now = Date.now();
+          if (now - lastTapRef.current < 280) {
+            fitToView();
+            lastTapRef.current = 0;
+          } else {
+            lastTapRef.current = now;
+          }
+        }
+      }
+      dragStateRef.current = null;
+      pinchStateRef.current = null;
+    } else if (e.touches.length === 1) {
+      pinchStateRef.current = null;
+      const t = e.touches[0];
+      dragStateRef.current = {
+        startX: t.clientX,
+        startY: t.clientY,
+        startTx: viewRef.current.tx,
+        startTy: viewRef.current.ty,
+        moved: false,
+      };
+    }
   };
 
   const getEdgeVisual = (line) => {
@@ -327,176 +504,90 @@ export default function CurriculumGraphView({
     if (line.isCritical) {
       return { stroke: 'var(--theme-color-accent)', dash: undefined, width: 2.6, marker: 'arrow-critical' };
     }
-    return { stroke: 'var(--theme-color-primary)', dash: line.isCycleBackEdge ? '2 3' : undefined, width: 1.8, marker: 'arrow-prereq' };
+    return {
+      stroke: 'var(--theme-color-primary)',
+      dash: line.isCycleBackEdge ? '2 3' : undefined,
+      width: 1.8,
+      marker: 'arrow-prereq',
+    };
   };
 
   return (
-    <div className="space-y-2.5" dir="rtl">
-      {/* نوار کنترل چیدمان، فیلتر وضعیت، زوم و مسیر بحرانی */}
-      <div className="p-2.5 rounded-2xl bg-base-500/15 border border-base-500/30 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* حالت ستون‌بندی */}
-          <div className="flex items-center gap-1 p-0.5 rounded-xl bg-base-500/25">
+    <div className="flex flex-col flex-1 min-h-0 gap-2" dir="rtl">
+      {/* نوار کنترل تک‌ردیفه و خلوت بالای گراف */}
+      <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar shrink-0 pb-0.5">
+        <div className="flex items-center gap-1 shrink-0">
+          {[
+            { id: 'all', label: 'همه' },
+            { id: 'eligible', label: 'قابل اخذ' },
+            { id: 'critical', label: `بحرانی (${toFaDigits(criticalSet.size)})` },
+            { id: 'locked', label: 'قفل' },
+          ].map((f) => (
             <button
+              key={f.id}
               type="button"
-              onClick={() => setColumnMode('dag')}
-              className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition-all ${
-                columnMode === 'dag' ? 'bg-primary text-primary-content shadow-xs' : 'text-neutral hover:text-base-content'
+              onClick={() => setViewFilter(f.id)}
+              className={`px-2.5 py-1.5 rounded-xl text-[10.5px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                viewFilter === f.id
+                  ? 'bg-primary text-primary-content shadow-xs'
+                  : 'bg-base-500/20 text-neutral hover:text-base-content'
               }`}
             >
-              <Network className="w-3 h-3" />
-              <span>لایه DAG ({toFaDigits(graph?.dagLayers?.length || 1)})</span>
+              {f.label}
             </button>
-            <button
-              type="button"
-              onClick={() => setColumnMode('categories')}
-              className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold flex items-center gap-1 cursor-pointer transition-all ${
-                columnMode === 'categories' ? 'bg-primary text-primary-content shadow-xs' : 'text-neutral hover:text-base-content'
-              }`}
-            >
-              <Layers className="w-3 h-3" />
-              <span>سرفصل‌های ۲۸۴</span>
-            </button>
-          </div>
-
-          {/* کنترل زوم لمسی و دسکتاپ */}
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setHighlightCritical((v) => !v)}
-              className={`px-2 py-1 rounded-lg text-[10.5px] font-bold flex items-center gap-1 cursor-pointer border transition-all ${
-                highlightCritical
-                  ? 'bg-accent-soft text-accent border-accent/40'
-                  : 'bg-base-500/20 text-neutral border-base-500/30'
-              }`}
-            >
-              <Flame className="w-3 h-3" />
-              <span>مسیر بحرانی</span>
-            </button>
-
-            <div className="flex items-center gap-0.5 bg-base-500/25 rounded-xl p-0.5">
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.max(0.55, Number((z - 0.15).toFixed(2))))}
-                className="w-6 h-6 rounded-lg grid place-items-center text-neutral hover:text-base-content cursor-pointer"
-                title="کوچک‌نمایی"
-              >
-                <ZoomOut className="w-3.5 h-3.5" />
-              </button>
-              <span className="text-[10px] font-mono font-bold px-1 text-base-content">
-                {toFaDigits(Math.round(zoom * 100))}٪
-              </span>
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.min(1.35, Number((z + 0.15).toFixed(2))))}
-                className="w-6 h-6 rounded-lg grid place-items-center text-neutral hover:text-base-content cursor-pointer"
-                title="بزرگ‌نمایی"
-              >
-                <ZoomIn className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={handleFitZoom}
-                className="px-1.5 h-6 rounded-lg text-[9.5px] font-bold text-neutral hover:text-base-content cursor-pointer flex items-center gap-0.5"
-                title="تنظیم با عرض صفحه"
-              >
-                <Maximize2 className="w-3 h-3" />
-              </button>
-            </div>
-          </div>
+          ))}
         </div>
 
-        {/* ردیف فیلتر وضعیت و حالت یال‌ها */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-base-500/20">
-          <div className="flex gap-1 overflow-x-auto no-scrollbar text-[10px]">
-            {[
-              { id: 'all', label: 'همه' },
-              { id: 'eligible', label: 'قابل اخذ' },
-              { id: 'critical', label: `مسیر بحرانی (${toFaDigits(criticalSet.size)})` },
-              { id: 'locked', label: 'قفل' },
-              { id: 'conflicted', label: 'متضاد' },
-            ].map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setViewFilter(f.id)}
-                className={`px-2 py-1 rounded-lg font-bold whitespace-nowrap cursor-pointer transition-all ${
-                  viewFilter === f.id
-                    ? 'bg-accent text-accent-content'
-                    : 'bg-base-500/20 text-neutral hover:text-base-content'
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-1 text-[10px]">
-            <Eye className="w-3 h-3 text-neutral" />
-            {[
-              { id: 'focus', label: 'هوشمند' },
-              { id: 'eligible', label: 'مسیر مجاز' },
-              { id: 'all', label: 'همه یال‌ها' },
-            ].map((em) => (
-              <button
-                key={em.id}
-                type="button"
-                onClick={() => setEdgeMode(em.id)}
-                className={`px-2 py-0.5 rounded-lg font-bold cursor-pointer ${
-                  edgeMode === em.id
-                    ? 'bg-primary-soft text-primary border border-primary/35'
-                    : 'bg-base-500/15 text-neutral hover:text-base-content'
-                }`}
-              >
-                {em.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* راهنمای خط و رنگ */}
-        <div className="flex flex-wrap items-center gap-3 text-[9.5px] text-neutral pt-1 border-t border-base-500/15">
-          <span className="flex items-center gap-1">
-            <span className="w-4 h-0.5 inline-block" style={{ backgroundColor: 'var(--theme-color-primary)' }} />
-            پیش‌نیاز
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="w-4 h-0.5 inline-block" style={{ backgroundColor: 'var(--theme-color-accent)' }} />
-            مسیر بحرانی
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="w-4 border-t-2 border-dashed inline-block" style={{ borderColor: 'var(--theme-color-info)' }} />
-            هم‌نیاز
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="w-4 border-t-2 border-dashed inline-block" style={{ borderColor: 'var(--theme-color-warn)' }} />
-            هم‌نیاز با ردی
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="w-4 border-t-2 border-dotted inline-block" style={{ borderColor: 'var(--theme-color-danger)' }} />
-            متضاد
-          </span>
+        <div className="flex items-center gap-1 p-0.5 rounded-xl bg-base-500/20 shrink-0">
+          <button
+            type="button"
+            onClick={() => setColumnMode('dag')}
+            className={`px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+              columnMode === 'dag' ? 'bg-base text-base-content shadow-xs' : 'text-neutral hover:text-base-content'
+            }`}
+          >
+            <Network className="w-3 h-3" />
+            <span>لایه‌ای</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setColumnMode('categories')}
+            className={`px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+              columnMode === 'categories' ? 'bg-base text-base-content shadow-xs' : 'text-neutral hover:text-base-content'
+            }`}
+          >
+            <Layers className="w-3 h-3" />
+            <span>سرفصلی</span>
+          </button>
         </div>
       </div>
 
-      {/* بوم اسکرول‌پذیر لمسی گراف */}
+      {/* بوم Pan & Zoom خالص GPU بدون اسکرول داخلی */}
       <div
-        ref={scrollViewportRef}
-        className="relative overflow-auto rounded-2xl border border-base-500/30 bg-base-500/10 p-3 min-h-[300px] max-h-[54vh] touch-pan-x touch-pan-y"
-        dir="rtl"
+        ref={viewportRef}
+        onMouseDown={handleMouseDown}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        className={`relative flex-1 min-h-[280px] overflow-hidden rounded-2xl border border-base-500/30 bg-base-500/10 select-none ${
+          isDragging ? 'cursor-grabbing' : 'cursor-grab'
+        }`}
+        style={{ touchAction: 'none' }}
+        dir="ltr"
       >
         {columns.length === 0 ? (
-          <div className="py-12 text-center text-[11.5px] text-neutral">
+          <div className="h-full flex items-center justify-center text-[11.5px] text-neutral" dir="rtl">
             درسی با این فیلتر برای نمایش در گراف یافت نشد.
           </div>
         ) : (
           <div
             ref={canvasRef}
-            className="relative inline-flex items-start gap-7 min-w-max pb-4"
+            className="relative inline-flex items-start gap-7 min-w-max p-3"
             style={{
-              transform: `scale(${zoom})`,
-              transformOrigin: 'top right',
+              transformOrigin: '0 0',
+              transform: `translate(${viewRef.current.tx}px, ${viewRef.current.ty}px) scale(${viewRef.current.scale})`,
             }}
+            dir="rtl"
           >
             {/* لایه SVG یال‌ها */}
             <svg
@@ -570,8 +661,8 @@ export default function CurriculumGraphView({
 
             {/* ستون‌های لایه‌ها / سرفصل‌ها */}
             {columns.map((col) => (
-              <div key={col.id} className="w-[172px] shrink-0 space-y-2 relative z-20">
-                <div className="px-2.5 py-2 rounded-xl bg-base border border-base-500/35 shadow-2xs sticky top-0 z-30">
+              <div key={col.id} className="w-[168px] shrink-0 space-y-2 relative z-20">
+                <div className="px-2.5 py-2 rounded-xl bg-base border border-base-500/35 shadow-2xs">
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-[11px] font-black text-base-content truncate">{col.title}</span>
                     <span className="text-[9.5px] font-bold text-primary shrink-0">
@@ -588,12 +679,13 @@ export default function CurriculumGraphView({
                     const themeSt = STATUS_STYLE[st] || STATUS_STYLE[ELIGIBILITY_STATUS.LOCKED];
                     const isSelected = selectedNodeCode === code;
                     const isHovered = hoveredNodeCode === code;
-                    const isCrit = highlightCritical && criticalSet.has(code);
+                    const isCrit = criticalSet.has(code);
                     const isDimmed = activeCode && !activeConnectedCodes.has(code);
 
                     return (
                       <div
                         key={code || c.name}
+                        data-graph-node="true"
                         ref={(el) => {
                           if (el && code) cardRefs.current[code] = el;
                           else if (!el && code) delete cardRefs.current[code];
@@ -601,15 +693,16 @@ export default function CurriculumGraphView({
                         onMouseEnter={() => setHoveredNodeCode(code)}
                         onMouseLeave={() => setHoveredNodeCode(null)}
                         onClick={() => {
+                          if (suppressClickRef.current) return;
                           if (selectedNodeCode === code) {
                             onSelectCourseDetails?.(c);
                           } else {
                             setSelectedNodeCode(code);
                           }
                         }}
-                        className={`p-2 rounded-xl border transition-all cursor-pointer select-none relative ${
+                        className={`p-2 rounded-xl border transition-opacity cursor-pointer select-none relative ${
                           themeSt.borderClass
-                        } ${isSelected || isHovered ? 'ring-2 ring-primary shadow-md scale-[1.02]' : ''} ${
+                        } ${isSelected || isHovered ? 'ring-2 ring-primary shadow-md' : ''} ${
                           isCrit && !isSelected ? 'ring-1 ring-accent/70' : ''
                         } ${isDimmed ? 'opacity-30' : ''}`}
                       >
@@ -627,14 +720,7 @@ export default function CurriculumGraphView({
                             {c.assumedPassed ? 'فرضی' : themeSt.badge}
                           </span>
                           <div className="flex items-center gap-1">
-                            {isCrit && (
-                              <span
-                                className="px-1 py-0.5 rounded bg-accent-soft text-accent font-bold flex items-center gap-0.5"
-                                title="روی مسیر بحرانی فارغ‌التحصیلی"
-                              >
-                                <Flame className="w-2.5 h-2.5" />
-                              </span>
-                            )}
+                            {isCrit && <Flame className="w-3 h-3 text-accent" title="مسیر بحرانی" />}
                             {st === ELIGIBILITY_STATUS.PASSED && <Check className="w-3 h-3 text-success" />}
                             {st === ELIGIBILITY_STATUS.ENROLLED && <Clock className="w-3 h-3 text-accent" />}
                             {st === ELIGIBILITY_STATUS.CONFLICTED && <AlertTriangle className="w-3 h-3 text-danger" />}
@@ -646,12 +732,6 @@ export default function CurriculumGraphView({
                             )}
                           </div>
                         </div>
-
-                        {c.isManualOverride && (
-                          <span className="mt-1 inline-block text-[8.5px] font-bold text-accent">
-                            ویرایش دستی
-                          </span>
-                        )}
                       </div>
                     );
                   })}
@@ -660,11 +740,24 @@ export default function CurriculumGraphView({
             ))}
           </div>
         )}
+
+        {/* دکمه شناور ظریف بازگشت به دید کامل (فقط پس از زوم یا جابجایی دستی) */}
+        {hasUserMoved && columns.length > 0 && (
+          <button
+            type="button"
+            onClick={fitToView}
+            dir="rtl"
+            className="absolute bottom-3 left-3 z-30 px-2.5 py-1.5 rounded-xl bg-base/90 border border-base-500/45 shadow-lg text-[10.5px] font-bold text-base-content hover:text-primary flex items-center gap-1.5 cursor-pointer"
+          >
+            <Maximize2 className="w-3.5 h-3.5 text-primary" />
+            <span>بازگشت به دید کامل</span>
+          </button>
+        )}
       </div>
 
-      {/* نوار شناور پایین گراف هنگام انتخاب گره برای بازکردن سریع کشوی جزئیات */}
-      {activeCourse && (
-        <div className="p-2.5 rounded-2xl bg-base border border-primary/35 shadow-sm flex items-center justify-between gap-2">
+      {/* نوار جزئیات گره فعال یا راهنمای تک‌خطی */}
+      {activeCourse ? (
+        <div className="p-2.5 rounded-2xl bg-base border border-primary/35 shadow-sm flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
             <p className="text-[11.5px] font-black text-base-content truncate">
               {toPersianCourseName(activeCourse.name)}
@@ -698,6 +791,10 @@ export default function CurriculumGraphView({
             )}
           </div>
         </div>
+      ) : (
+        <p className="text-[10px] text-neutral text-center shrink-0">
+          با لمس حرکت دهید · دو انگشت برای بزرگ‌نمایی · روی هر درس بزنید
+        </p>
       )}
     </div>
   );

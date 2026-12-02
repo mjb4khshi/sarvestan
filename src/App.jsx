@@ -43,6 +43,7 @@ import AnimatedQrExportModal from './components/AnimatedQrExportModal';
 import LandingPage from './components/LandingPage';
 import CommandPalette from './components/CommandPalette';
 import CelebrationBanner from './components/CelebrationBanner';
+import PurePersianRuntime from './components/PurePersianRuntime';
 import { togglePrivacyMode, usePrivacyMode } from './services/privacyMode';
 
 const TITLES = {
@@ -555,6 +556,7 @@ export default function App() {
           )}
           <SsoCallbackBridge />
           <DataBootstrap />
+          <PurePersianRuntime />
           <Shell />
           <AnimatedQrExportModal
             isOpen={globalExportOpen}

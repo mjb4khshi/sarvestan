@@ -2,6 +2,7 @@ import { getAppPlatformBadge } from '../utils/platformBadge';
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   Bell,
   Palette,
@@ -32,6 +33,7 @@ export default function TopBar({ title, onBack }) {
   const { isBatMode } = useBatMode();
   const [themeSheetOpen, setThemeSheetOpen] = useState(false);
   const [notifySheetOpen, setNotifySheetOpen] = useState(false);
+  useBodyScrollLock(Boolean(themeSheetOpen || notifySheetOpen));
   const [privacyEnabled, , togglePrivacy] = usePrivacyMode();
   const [batmanHoldProgress, setBatmanHoldProgress] = useState(0);
   const batmanTimerRef = useRef(null);

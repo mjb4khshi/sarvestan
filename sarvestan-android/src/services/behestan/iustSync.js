@@ -31,7 +31,12 @@ function mergeProfile(partial) {
   for (const [k, v] of Object.entries(partial || {})) {
     if (v !== undefined && v !== null && v !== '') clean[k] = v;
   }
-  updatePart({ profile: { ...(prev || {}), ...clean, isLoggedIn: true } });
+  const basePrev = prev ? { ...prev } : {};
+  if (prev?.studentId && partial?.studentId && String(prev.studentId) !== String(partial.studentId)) {
+    delete basePrev.birthDate;
+    delete basePrev.firstName;
+  }
+  updatePart({ profile: { ...basePrev, ...clean, isLoggedIn: true } });
 }
 
 function isSessionProblem(msg) {
@@ -69,8 +74,9 @@ export async function runIustSync() {
 
   // ── پروفایل (F0546 / 0;10190) ──
   try {
+    const prevBirthDate = getSnapshot()?.profile?.birthDate || '';
     const info = await fetchStudentInfo();
-    if (info?.fullName || info?.faculty || info?.major || info?.studentId) {
+    if (info?.fullName || info?.faculty || info?.major || info?.studentId || info?.birthDate) {
       mergeProfile({
         fullName: info.fullName,
         faculty: info.faculty,
@@ -79,9 +85,18 @@ export async function runIustSync() {
         gpa: info.gpa,
         studentId: info.studentId || getStudentId() || undefined,
         nationalId: info.nationalCode || undefined,
+        birthDate: info.birthDate || undefined,
       });
       if (info.studentId) {
         saveManualSession({ studentId: info.studentId });
+      }
+      if (info.birthDate && info.birthDate !== prevBirthDate) {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('sarvBirthdayUpdated'));
+        }
+        import('../classAlarms')
+          .then((m) => m.scheduleSpecialDayReminders?.())
+          .catch(() => {});
       }
       results.profile = true;
       markSyncStatus('live', { phase: 'profile', lastResults: results });

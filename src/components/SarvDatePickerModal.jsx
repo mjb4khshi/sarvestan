@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   CalendarDays,
   ChevronLeft,
@@ -121,6 +122,7 @@ export default function SarvDatePickerModal({
   onConfirm,
   onClear = null,
 }) {
+  useBodyScrollLock(Boolean(isOpen));
   const today = useMemo(() => getOffsetJalali(0), []);
   const tomorrow = useMemo(() => getOffsetJalali(1), []);
   const dayAfter = useMemo(() => getOffsetJalali(2), []);

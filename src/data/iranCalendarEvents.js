@@ -59,7 +59,9 @@ export function parseBirthDateString(raw) {
     .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
     .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
     .trim();
-  const m = cleaned.match(/(\d{2,4})[/-](\d{1,2})[/-](\d{1,2})/);
+  const m =
+    cleaned.match(/(\d{2,4})[/.-](\d{1,2})[/.-](\d{1,2})/) ||
+    cleaned.match(/\b(\d{4})(\d{2})(\d{2})\b/);
   if (!m) return null;
   const month = parseInt(m[2], 10);
   const day = parseInt(m[3], 10);
@@ -71,18 +73,18 @@ export function parseBirthDateString(raw) {
 
 export function getUserBirthday() {
   try {
+    const profileRaw = localStorage.getItem('sarvestan_live_profile');
+    if (profileRaw) {
+      const profile = JSON.parse(profileRaw);
+      const fromProfile = parseBirthDateString(profile?.birthDate);
+      if (fromProfile) return fromProfile;
+    }
     const raw = localStorage.getItem(BIRTHDAY_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.month >= 1 && parsed.month <= 12 && parsed.day >= 1 && parsed.day <= 31) {
         return { month: Number(parsed.month), day: Number(parsed.day) };
       }
-    }
-    const profileRaw = localStorage.getItem('sarvestan_live_profile');
-    if (profileRaw) {
-      const profile = JSON.parse(profileRaw);
-      const fromProfile = parseBirthDateString(profile?.birthDate);
-      if (fromProfile) return fromProfile;
     }
   } catch {}
   return null;

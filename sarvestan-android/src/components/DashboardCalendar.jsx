@@ -324,7 +324,7 @@ export default function DashboardCalendar({ onNavigate, className = '' }) {
                     ? 'bg-primary text-primary-content font-black shadow-sm ring-2 ring-primary/40'
                     : hasExam
                     ? `${isExamHex ? '' : `${examToneMeta.bg} ${examToneMeta.border}`} text-base-content font-black border`
-                    : special.isStudentDay || special.isBirthday
+                    : special.isStudentDay || (isToday && special.isBirthday)
                     ? 'bg-accent-soft/40 hover:bg-accent-soft/60 text-accent font-black border border-accent/40'
                     : isToday
                     ? 'bg-primary-soft text-primary font-black border border-primary/40'
@@ -334,13 +334,14 @@ export default function DashboardCalendar({ onNavigate, className = '' }) {
                     ? 'bg-base-500/25 hover:bg-base-500/40 text-base-content font-bold'
                     : 'bg-base-500/10 hover:bg-base-500/20 text-neutral'
                 }`}
-                title={
-                  special.specialEvents.length > 0
-                    ? special.specialEvents.map((ev) => ev.title).join(' · ')
+                title={(() => {
+                  const visibleEvents = special.specialEvents.filter((ev) => ev.type !== 'birthday' || isToday);
+                  return visibleEvents.length > 0
+                    ? visibleEvents.map((ev) => ev.title).join(' · ')
                     : special.isHoliday
                     ? 'تعطیل'
-                    : undefined
-                }
+                    : undefined;
+                })()}
               >
                 {/* شماره روز و نشانگر امتحان / مناسبت */}
                 <div className="w-full flex items-center justify-between px-1">
@@ -372,9 +373,9 @@ export default function DashboardCalendar({ onNavigate, className = '' }) {
                         );
                       })}
                     </div>
-                  ) : special.isBirthday || special.isStudentDay ? (
+                  ) : (isToday && special.isBirthday) || special.isStudentDay ? (
                     <span className="text-[10px] leading-none shrink-0">
-                      {special.isBirthday ? '🎂' : '🎓'}
+                      {isToday && special.isBirthday ? '🎂' : '🎓'}
                     </span>
                   ) : (
                     <span className="w-2" />
@@ -449,7 +450,9 @@ export default function DashboardCalendar({ onNavigate, className = '' }) {
 
       {(() => {
         const selSpecial = getCalendarSpecialDay(selectedDateObj);
-        if (!selSpecial.isHoliday && selSpecial.specialEvents.length === 0) return null;
+        const selIsToday = selectedDateObj.toDateString() === new Date().toDateString();
+        const visibleEvents = selSpecial.specialEvents.filter((ev) => ev.type !== 'birthday' || selIsToday);
+        if (!selSpecial.isHoliday && visibleEvents.length === 0) return null;
         return (
           <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-base-500/25">
             {selSpecial.isHoliday && (
@@ -457,7 +460,7 @@ export default function DashboardCalendar({ onNavigate, className = '' }) {
                 تعطیل
               </span>
             )}
-            {selSpecial.specialEvents.map((ev) => (
+            {visibleEvents.map((ev) => (
               <span
                 key={ev.type}
                 className="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-accent-soft text-accent border border-accent/25"

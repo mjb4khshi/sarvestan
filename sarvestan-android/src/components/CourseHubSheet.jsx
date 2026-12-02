@@ -116,7 +116,7 @@ export default function CourseHubSheet({
                 )}
               </div>
               <p className="text-[11px] text-neutral mt-0.5">
-                {course.code ? `کد ${toFaDigits(course.code)} · ` : ''}
+                {course.code ? <>کد <span data-no-purify>{toFaDigits(course.code)}</span> · </> : ''}
                 {toFaDigits(course.units ?? 0)} واحد
               </p>
             </div>
@@ -149,7 +149,7 @@ export default function CourseHubSheet({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11.5px]">
               <div className="p-2.5 rounded-xl bg-base-500/15 border border-base-500/25 flex items-center gap-2">
                 <User className="w-4 h-4 text-primary shrink-0" />
-                <span className="truncate text-base-content font-medium">
+                <span data-no-purify className="truncate text-base-content font-medium">
                   {course.professor && course.professor !== 'ـ' ? course.professor : 'استاد نامشخص'}
                 </span>
               </div>

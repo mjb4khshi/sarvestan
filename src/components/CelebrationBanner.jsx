@@ -39,7 +39,10 @@ export default function CelebrationBanner() {
     const check = () => {
       const info = getCalendarSpecialDay(new Date());
       const snap = getSnapshot();
-      const firstName = String(snap?.profile?.fullName || '').trim().split(/\s+/)[0] || 'دوست عزیز';
+      const firstName =
+        String(snap?.profile?.firstName || '').trim() ||
+        String(snap?.profile?.fullName || '').trim().split(/\s+/)[0] ||
+        'دوست عزیز';
 
       const items = [];
       if (info.isBirthday) {

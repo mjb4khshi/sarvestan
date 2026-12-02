@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   X,
   BookOpen,
@@ -55,6 +56,7 @@ export default function CourseEditModal({
   onSave,
   onDelete,
 }) {
+  useBodyScrollLock(Boolean(isOpen));
   const isEditing = Boolean(course && (course.id || course.name || course.code));
   const isUt = getSelectedUniversity() === 'ut';
 
