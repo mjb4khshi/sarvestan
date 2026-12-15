@@ -151,7 +151,7 @@ export function KntuMapView({
     });
 
     L.control.zoom({position: 'bottomleft'}).addTo(map);
-    map.attributionControl.setPrefix('خواجه‌یاب');
+    map.attributionControl.setPrefix('نصیریاب');
 
     const vectorLayer = new OpenFreeMapAradGridLayer(theme);
     vectorLayer.addTo(map);
@@ -196,7 +196,16 @@ export function KntuMapView({
     routeLayerRef.current = routeLayer;
     campusLayerRef.current = campusLayer;
 
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
+      ro = new ResizeObserver(() => {
+        map.invalidateSize({animate: false});
+      });
+      ro.observe(containerRef.current);
+    }
+
     return () => {
+      ro?.disconnect();
       window.clearTimeout(resizeTimer);
       map.off('zoomend', handleZoom);
       map.remove();
