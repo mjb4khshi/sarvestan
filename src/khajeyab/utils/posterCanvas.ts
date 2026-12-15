@@ -350,7 +350,7 @@ export async function renderPosterToPngDataUrl(config: PosterConfig): Promise<st
   ctx.fillStyle = palette.primary;
   ctx.font = `900 ${config.format === 'square' ? 28 : 34}px ${fontFamily}`;
   ctx.fillText(
-    'خواجه‌یاب  |  سروستان',
+    'نصیریاب  |  سروستان',
     rightX - (sarvImg ? headerLogoSize + 16 : 0),
     cursorY + headerLogoSize / 2,
   );

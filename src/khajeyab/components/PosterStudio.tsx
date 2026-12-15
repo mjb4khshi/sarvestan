@@ -334,7 +334,7 @@ export function PosterStudio({initialTarget, defaultTheme}: PosterStudioProps) {
                 <div className="flex items-center gap-2 min-w-0">
                   <SarvMark className="w-6 h-6 shrink-0" />
                   <span className="text-xs sm:text-sm font-black truncate" style={{color: palette.primary}}>
-                    خواجه‌یاب | سروستان
+                    نصیریاب | سروستان
                   </span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -597,7 +597,7 @@ export function PosterStudio({initialTarget, defaultTheme}: PosterStudioProps) {
                 {qrUrl ? (
                   <img
                     src={qrUrl}
-                    alt="QR Code لینک مستقیم خواجه‌یاب"
+                    alt="QR Code لینک مستقیم نصیریاب"
                     className="w-14 h-14 sm:w-16 sm:h-16 block"
                   />
                 ) : (

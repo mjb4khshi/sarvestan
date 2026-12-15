@@ -52,10 +52,12 @@ const SARV_THEMES: Array<{id: SarvThemeId; label: string; dark: boolean; swatch:
 
 export interface KhajeyabAppProps {
   embedded?: boolean;
+  dialogMode?: boolean;
   initialView?: AppView;
   defaultCampusId?: CampusId;
   className?: string;
   onExpand?: () => void;
+  onClose?: () => void;
   isExpanded?: boolean;
   hideFooter?: boolean;
   initialTheme?: SarvThemeId;
@@ -63,10 +65,12 @@ export interface KhajeyabAppProps {
 
 export default function KhajeyabApp({
   embedded = false,
+  dialogMode = false,
   initialView,
   defaultCampusId,
   className = '',
   onExpand,
+  onClose,
   isExpanded = false,
   hideFooter = false,
   initialTheme,
@@ -114,15 +118,15 @@ export default function KhajeyabApp({
     defaultCampusId ?? initialParams.dest ?? 'rezaeinejad',
   );
 
-  // همگام‌سازی تم Sarv UI
+  // همگام‌سازی تم Sarv UI (فقط در حالت مستقل، نه داخل دیالوگ یا امبد)
   useEffect(() => {
-    if (!isEmbedMode) {
+    if (!isEmbedMode && !dialogMode) {
       const html = document.documentElement;
       html.setAttribute('data-theme', theme);
       const isDark = theme === 'emerald' || theme === 'persian-dark';
       html.classList.toggle('dark', isDark);
     }
-  }, [theme, isEmbedMode]);
+  }, [theme, isEmbedMode, dialogMode]);
 
   const filteredCampuses = useMemo(
     () => filterCampuses(KNTU_CAMPUSES, searchQuery, metroFilter),
@@ -138,12 +142,12 @@ export default function KhajeyabApp({
   const handleSelectCampus = useCallback((id: CampusId) => {
     setSelectedCampusId(id);
     setActiveRoute(null);
-    if (!isEmbedMode && typeof window !== 'undefined') {
+    if (!isEmbedMode && !dialogMode && typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       url.searchParams.set('dest', id);
       window.history.replaceState({}, '', url.toString());
     }
-  }, [isEmbedMode]);
+  }, [isEmbedMode, dialogMode]);
 
   const handleSwitchView = (next: AppView) => {
     setView(next);
@@ -179,71 +183,72 @@ export default function KhajeyabApp({
     <div
       data-theme={theme}
       className={`flex flex-col bg-[var(--sarv-base)] text-[var(--sarv-text)] transition-colors duration-200 ${isDark ? 'dark ' : ''}${
-        isEmbedMode ? 'rounded-2xl sm:rounded-3xl border border-[var(--sarv-border)] shadow-xl overflow-hidden' : 'min-h-screen'
+        dialogMode
+          ? 'h-full min-h-0 overflow-hidden'
+          : isEmbedMode
+            ? 'rounded-2xl sm:rounded-3xl border border-[var(--sarv-border)] shadow-xl overflow-hidden'
+            : 'min-h-screen'
       } ${className}`}
     >
-      {/* هدر ۳ ناحیه‌ای هماهنگ با دیزاین‌سیستم سرو */}
-      <header className="sticky top-0 z-30 border-b border-[var(--sarv-border)] bg-[var(--sarv-surface)]/95 backdrop-blur">
-        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-6">
-          {/* ناحیه ۱: برند یک‌خطی (سروستان + خواجه نصیر) */}
+      {/* هدر ریسپانسیو هماهنگ با دیزاین‌سیستم سرو */}
+      <header className="shrink-0 sticky top-0 z-30 border-b border-[var(--sarv-border)] bg-[var(--sarv-surface)]/95 backdrop-blur">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-5 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
+          {/* ناحیه ۱: برند یک‌خطی (نصیریاب + سروستان) */}
           <button
             type="button"
             onClick={() => handleSwitchView('explore')}
             className="flex items-center gap-2 text-base sm:text-lg font-black tracking-tight text-[var(--sarv-text)] whitespace-nowrap shrink-0 cursor-pointer"
           >
             <SarvMark className="w-7 h-7 sm:w-8 sm:h-8 shrink-0" />
-            <span>خواجه‌یاب</span>
-            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
+            <span>نصیریاب</span>
+            <span className="hidden xs:inline-block sm:inline-block text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
               سروستان
             </span>
           </button>
 
-          {/* ناحیه ۲: لینک‌های ناوبری یک‌خطی */}
+          {/* ناحیه ۲: لینک‌های ناوبری دسکتاپ */}
           <nav
             aria-label="ناوبری اصلی"
-            className="flex items-center gap-2 sm:gap-6 text-xs sm:text-sm font-bold min-w-0"
+            className="hidden md:flex items-center gap-5 text-sm font-bold min-w-0"
           >
             <button
               type="button"
               onClick={() => handleSwitchView('explore')}
-              className={`py-1.5 px-1 sm:px-2 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`py-1.5 px-2 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 view === 'explore'
                   ? 'border-[var(--sarv-primary)] text-[var(--sarv-primary)] font-black'
                   : 'border-transparent text-[var(--sarv-text-muted)] hover:text-[var(--sarv-text)]'
               }`}
             >
-              <span className="sm:hidden">پردیس‌ها</span>
-              <span className="hidden sm:inline">نقشه پردیس‌ها</span>
+              نقشه پردیس‌ها
             </button>
 
             <button
               type="button"
               onClick={() => handleSwitchView('between')}
-              className={`py-1.5 px-1 sm:px-2 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`py-1.5 px-2 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 view === 'between'
                   ? 'border-[var(--sarv-primary)] text-[var(--sarv-primary)] font-black'
                   : 'border-transparent text-[var(--sarv-text-muted)] hover:text-[var(--sarv-text)]'
               }`}
             >
-              <span className="sm:hidden">بین‌پردیسی</span>
-              <span className="hidden sm:inline">مسیر بین‌پردیسی</span>
+              مسیر بین‌پردیسی
             </button>
 
             <button
               type="button"
               onClick={() => handleSwitchView('poster')}
-              className={`py-1.5 px-1 sm:px-2 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`py-1.5 px-2 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 view === 'poster'
                   ? 'border-[var(--sarv-primary)] text-[var(--sarv-primary)] font-black'
                   : 'border-transparent text-[var(--sarv-text-muted)] hover:text-[var(--sarv-text)]'
               }`}
             >
-              <span className="sm:hidden">پوستر</span>
-              <span className="hidden sm:inline">پوستر و کارت</span>
+              پوستر و کارت
             </button>
           </nav>
 
-          {/* ناحیه ۳: انتخابگر تم Sarv UI و دکمه تمام‌صفحه */}
+          {/* ناحیه ۳: انتخابگر تم Sarv UI و دکمه بستن/تمام‌صفحه */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <div className="relative shrink-0">
               <button
@@ -252,7 +257,7 @@ export default function KhajeyabApp({
                 aria-expanded={themeMenuOpen}
                 aria-haspopup="menu"
                 aria-label="تغییر تم سرو"
-                className="sarv-btn-secondary inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 sm:py-2 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                className="sarv-btn-secondary inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Palette className="w-3.5 h-3.5 text-[var(--sarv-primary)]" />
                 <span className="hidden sm:inline">{activeThemeMeta.label}</span>
@@ -260,48 +265,56 @@ export default function KhajeyabApp({
               </button>
 
               {themeMenuOpen && (
-                <div
-                  role="menu"
-                  className="absolute left-0 mt-2 w-48 max-h-80 overflow-y-auto rounded-xl bg-[var(--sarv-surface)] border border-[var(--sarv-border)] shadow-xl p-1.5 z-40 sarv-custom-scrollbar"
-                >
-                  {SARV_THEMES.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={theme === item.id}
-                      onClick={() => {
-                        setTheme(item.id);
-                        setThemeMenuOpen(false);
-                      }}
-                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                        theme === item.id
-                          ? 'bg-[var(--sarv-surface-subtle)] text-[var(--sarv-text)]'
-                          : 'text-[var(--sarv-text-muted)] hover:bg-[var(--sarv-surface-subtle)]'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2">
-                        <span
-                          className="w-3 h-3 rounded-sm border border-black/15"
-                          style={{backgroundColor: item.swatch}}
-                        />
-                        <span>{item.label}</span>
-                      </span>
-                      {theme === item.id && (
-                        <span className="text-[var(--sarv-primary)] font-black">✓</span>
-                      )}
-                    </button>
-                  ))}
-                </div>
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setThemeMenuOpen(false)}
+                    aria-hidden="true"
+                  />
+                  <div
+                    role="menu"
+                    className="absolute left-0 mt-2 w-48 max-h-72 overflow-y-auto rounded-xl bg-[var(--sarv-surface)] border border-[var(--sarv-border)] shadow-xl p-1.5 z-40 sarv-custom-scrollbar"
+                  >
+                    {SARV_THEMES.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={theme === item.id}
+                        onClick={() => {
+                          setTheme(item.id);
+                          setThemeMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          theme === item.id
+                            ? 'bg-[var(--sarv-surface-subtle)] text-[var(--sarv-text)]'
+                            : 'text-[var(--sarv-text-muted)] hover:bg-[var(--sarv-surface-subtle)]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <span
+                            className="w-3 h-3 rounded-sm border border-black/15"
+                            style={{backgroundColor: item.swatch}}
+                          />
+                          <span>{item.label}</span>
+                        </span>
+                        {theme === item.id && (
+                          <span className="text-[var(--sarv-primary)] font-black">✓</span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </>
               )}
             </div>
 
-            {onExpand && (
+            {onExpand && !onClose && (
               <button
                 type="button"
                 onClick={onExpand}
                 className="sarv-btn-secondary p-1.5 sm:p-2 rounded-xl text-xs font-bold cursor-pointer"
                 title={isExpanded ? 'خروج از حالت تمام‌صفحه' : 'نمایش تمام‌صفحه'}
+                aria-label={isExpanded ? 'خروج از حالت تمام‌صفحه' : 'نمایش تمام‌صفحه'}
               >
                 {isExpanded ? (
                   <Minimize2 className="w-3.5 h-3.5" />
@@ -310,18 +323,58 @@ export default function KhajeyabApp({
                 )}
               </button>
             )}
+
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="sarv-btn-secondary p-2 rounded-xl text-xs font-bold cursor-pointer hover:text-rose-500"
+                title="بستن نصیریاب (Esc)"
+                aria-label="بستن نصیریاب"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
+
+        {/* نوار تب‌های موبایل و تبلت کوچک — بدون سرریز */}
+        <nav
+          aria-label="ناوبری موبایل"
+          className="flex md:hidden items-center gap-1 px-3 pb-2.5 pt-0.5"
+        >
+          {[
+            {id: 'explore' as AppView, label: 'نقشه پردیس‌ها'},
+            {id: 'between' as AppView, label: 'بین‌پردیسی'},
+            {id: 'poster' as AppView, label: 'پوستر و کارت'},
+          ].map((tab) => {
+            const active = view === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleSwitchView(tab.id)}
+                className={`flex-1 py-1.5 px-2 rounded-xl text-xs font-bold transition-colors text-center whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-[var(--sarv-primary)] text-[var(--sarv-primary-content)] shadow-xs'
+                    : 'bg-[var(--sarv-surface-subtle)] text-[var(--sarv-text-muted)]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
       </header>
 
       {/* محتوای اصلی */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-5 overflow-x-clip">
+      <main className={`flex-1 min-h-0 max-w-[1440px] w-full mx-auto px-3 sm:px-5 py-3 sm:py-5 overflow-x-clip ${dialogMode ? 'overflow-y-auto sarv-custom-scrollbar' : ''}`}>
         {view === 'poster' ? (
           <PosterStudio initialTarget={posterTarget} defaultTheme={theme} />
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
             {/* ستون کناری (جستجو، لیست پردیس‌ها و راهنمای مسیر) */}
-            <div className="lg:col-span-5 min-w-0 space-y-4">
+            <div className="order-2 lg:order-1 lg:col-span-5 min-w-0 space-y-4">
               {view === 'explore' ? (
                 <>
                   {/* نوار جستجو و فیلتر خطوط رسمی مترو */}
@@ -346,7 +399,7 @@ export default function KhajeyabApp({
                       <div className="flex items-center gap-2">
                         <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0 animate-pulse" />
                         <span className="text-xs font-black text-slate-900 dark:text-emerald-200">
-                          یکپارچه با دستیار هوشمند سروستان ۲.۱
+                          یکپارچه با دستیار هوشمند سروستان ۲.۲
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed font-medium">
@@ -523,7 +576,13 @@ export default function KhajeyabApp({
             </div>
 
             {/* ستون نقشه تعاملی OpenStreetMap + فونت آراد */}
-            <div className={`lg:col-span-7 ${isEmbedMode ? 'h-[480px] sm:h-[580px] lg:h-[620px]' : 'lg:sticky lg:top-20 h-[440px] sm:h-[540px] lg:h-[calc(100vh-7.5rem)]'} min-h-[420px]`}>
+            <div className={`order-1 lg:order-2 lg:col-span-7 ${
+              dialogMode
+                ? 'h-[280px] sm:h-[360px] lg:sticky lg:top-0 lg:h-[calc(90vh-7.5rem)] lg:max-h-[760px]'
+                : isEmbedMode
+                  ? 'h-[320px] sm:h-[480px] lg:h-[620px]'
+                  : 'lg:sticky lg:top-20 h-[300px] sm:h-[440px] lg:h-[calc(100vh-7.5rem)]'
+            } min-h-[260px]`}>
               <KntuMapView
                 selectedCampusId={selectedCampusId}
                 onSelectCampus={(id) => {
@@ -549,7 +608,7 @@ export default function KhajeyabApp({
               <SarvMark className="w-4 h-4 shrink-0" />
               <KntuLogo className="w-5 h-5 shrink-0" />
               <span>
-                خواجه‌یاب — راهنمای پردیس‌های دانشگاه صنعتی خواجه نصیرالدین طوسی · زیرمجموعه اکوسیستم سروستان
+                نصیریاب — راهنمای پردیس‌های دانشگاه صنعتی خواجه نصیرالدین طوسی · زیرمجموعه اکوسیستم سروستان
               </span>
             </div>
             <div className="flex items-center gap-3">
