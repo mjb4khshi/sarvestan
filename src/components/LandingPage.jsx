@@ -257,9 +257,19 @@ export default function LandingPage() {
         <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[300px] bg-emerald-500/10 rounded-full blur-[120px] pointer-events-none -z-10" />
 
         <div className="max-w-4xl mx-auto text-center space-y-6">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#10b981]/15 border border-[#10b981]/30 text-xs font-bold text-[#10b981]">
-            <span className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse" />
-            <span>سروستانی به گستره تهران • نگارش رسمی ۲.۲ فردوسی هم‌اکنون در دسترس است</span>
+          <div className="flex flex-col items-center gap-2.5">
+            <a
+              href="./fal/"
+              className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-extrabold text-white shadow-sm hover:scale-[1.03] active:scale-[0.98] transition-all"
+              style={{ background: 'linear-gradient(90deg, #8f1d2c 0%, #b33949 100%)' }}
+            >
+              <span>ویژهٔ شب یلدا: فال حافظ طنز و دانشجویی</span>
+              <span className="px-2 py-0.5 rounded-full bg-white/20 text-[10px]">بزن ببین چی میاد ←</span>
+            </a>
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#10b981]/15 border border-[#10b981]/30 text-xs font-bold text-[#10b981]">
+              <span className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse" />
+              <span>سروستانی به گستره تهران • نگارش رسمی ۲.۲ فردوسی هم‌اکنون در دسترس است</span>
+            </div>
           </div>
 
           <h1 className="text-3xl sm:text-5xl md:text-6xl font-black text-slate-900 leading-tight sm:leading-tight tracking-tight">
