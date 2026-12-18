@@ -113,7 +113,7 @@ function wrapLines(ctx, text, maxWidth) {
   return lines;
 }
 
-async function generateStoryImage(fal) {
+async function renderStoryBlob(fal) {
   const W = 1080;
   const H = 1920;
   const canvas = document.createElement('canvas');
@@ -237,12 +237,24 @@ async function generateStoryImage(fal) {
   // Footer
   ctx.fillStyle = '#856b56';
   ctx.font = `700 28px ${fontFamily}`;
-  ctx.fillText('سروستان — sarvestanapp.ir | منبع شعر: گنجور', W / 2, H - 96);
+  ctx.fillText('سروستان — sarvestanapp.ir/fal | منبع شعر: گنجور', W / 2, H - 96);
 
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('Failed to create image blob'));
+    }, 'image/png');
+  });
+}
+
+async function generateStoryImage(fal) {
+  const blob = await renderStoryBlob(fal);
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.download = `sarvestan-fal-hafez-${fal.id}.png`;
-  link.href = canvas.toDataURL('image/png');
+  link.href = url;
   link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export default function YaldaFalPage({ onBack }) {
@@ -261,29 +273,29 @@ export default function YaldaFalPage({ onBack }) {
   }, []);
 
   const handleCopy = useCallback(async () => {
-    if (!fal) return;
-    const coupletsText = fal.couplets
-      .slice(0, 3)
-      .map((c) => c.join('\n'))
-      .join('\n\n');
-    const text = [
-      fal.verdict,
-      fal.interpretation,
-      '',
-      `— ${fal.title}`,
-      coupletsText,
-      '',
-      fal.url,
-      'گرفته‌شده در سروستان 🍉',
-    ]
-      .filter((ln, i, arr) => ln !== '' || arr[i - 1] !== '')
-      .join('\n');
+    if (!fal || savingImg) return;
+    setSavingImg(true);
     try {
-      await navigator.clipboard.writeText(text);
+      const blob = await renderStoryBlob(fal);
+      if (navigator.clipboard?.write && typeof window.ClipboardItem !== 'undefined') {
+        await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+        return;
+      }
+      // Fallback: download image if browser cannot copy images to clipboard
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.download = `sarvestan-fal-hafez-${fal.id}.png`;
+      link.href = url;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch {}
-  }, [fal]);
+    } catch {} finally {
+      setSavingImg(false);
+    }
+  }, [fal, savingImg]);
 
   const handleSaveStory = useCallback(async () => {
     if (!fal || savingImg) return;
@@ -296,42 +308,44 @@ export default function YaldaFalPage({ onBack }) {
   }, [fal, savingImg]);
 
   const handleShare = useCallback(async () => {
-    if (!fal) return;
-    const coupletsText = fal.couplets
-      .slice(0, 2)
-      .map((c) => c.join('\n'))
-      .join('\n\n');
-    const shareText = [
-      fal.verdict,
-      fal.interpretation,
-      '',
-      `— ${fal.title}`,
-      coupletsText,
-      '',
-      'گرفته‌شده در فال حافظ یلدایی سروستان',
-    ]
-      .filter((ln, i, arr) => ln !== '' || arr[i - 1] !== '')
-      .join('\n');
+    if (!fal || savingImg) return;
+    setSavingImg(true);
     const shareUrl = `${window.location.origin}/fal/`;
-
-    if (navigator.share) {
-      try {
+    try {
+      const blob = await renderStoryBlob(fal);
+      const file = new File([blob], `sarvestan-fal-hafez-${fal.id}.png`, { type: 'image/png' });
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
         await navigator.share({
-          title: `فال حافظ یلدایی — ${fal.title}`,
-          text: shareText,
+          files: [file],
+          title: 'سروستان | فال حافظ دانشجویی',
+          text: `سروستان\n${shareUrl}`,
+        });
+        return;
+      }
+      if (navigator.share) {
+        await navigator.share({
+          title: 'سروستان | فال حافظ دانشجویی',
+          text: 'سروستان — فال حافظ دانشجویی',
           url: shareUrl,
         });
         return;
-      } catch (err) {
-        if (err?.name === 'AbortError') return;
       }
+      // Desktop fallback: copy image to clipboard
+      if (navigator.clipboard?.write && typeof window.ClipboardItem !== 'undefined') {
+        await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      }
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        try {
+          await generateStoryImage(fal);
+        } catch {}
+      }
+    } finally {
+      setSavingImg(false);
     }
-    try {
-      await navigator.clipboard.writeText(`${shareText}\n${shareUrl}`);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {}
-  }, [fal]);
+  }, [fal, savingImg]);
 
   return (
     <div
@@ -516,7 +530,7 @@ export default function YaldaFalPage({ onBack }) {
                   }}
                 >
                   {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copied ? 'کپی شد!' : 'کپی متن'}</span>
+                  <span>{copied ? 'عکس کپی شد!' : 'کپی عکس'}</span>
                 </button>
               </div>
 
