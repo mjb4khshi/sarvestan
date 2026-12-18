@@ -22,7 +22,7 @@
 [![Capacitor 7](https://img.shields.io/badge/Capacitor-7.0-119EFF?style=flat-square&logo=capacitor&logoColor=white)](https://capacitorjs.com)
 [![Tailwind CSS v4](https://img.shields.io/badge/Tailwind-v4-38BDF8?style=flat-square&logo=tailwindcss)](https://tailwindcss.com)
 [![Sarv UI](https://img.shields.io/badge/Design%20System-Sarv%20UI-10b981?style=flat-square)](https://github.com/mjb4khshi/sarv-ui)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-blue?style=flat-square)](LICENSE)
 
 <br/>
 
@@ -157,7 +157,11 @@ npm run build
 
 ## مجوز (License)
 
-این پروژه تحت مجوز متن‌باز [MIT](LICENSE) منتشر شده است.
+این پروژه (و همراه آن، **مهستان**) از این نسخه به بعد تحت مجوز **[PolyForm Noncommercial 1.0.0](LICENSE)** و شرایط تکمیلی فایل **[NOTICE](NOTICE)** منتشر می‌شود:
+
+- **استفادهٔ غیرتجاری و دانشجویی:** استفاده، مطالعه، تغییر و بازنشر در پروژه‌های غیرتجاری آزاد است، مشروط بر حفظ فایل‌های `LICENSE` و `NOTICE` و **ذکر نام سروستان / مهستان** هم در مخزن (Repository) و هم داخل رابط کاربری محصول.
+- **استفادهٔ تجاری:** هرگونه استفادهٔ تجاری یا کسب درآمد (مستقیم یا غیرمستقیم) **مطلقاً ممنوع** است، مگر با توافق کتبی و دریافت مجوز تجاری / مشارکت مالی با صاحب اثر (`@mjb4khshi`).
+- **نسخه‌های قبلی:** نسخه‌هایی که پیش از تغییر مجوز تحت `MIT` منتشر شده بودند، صرفاً برای همان نسخه‌های قدیمی مشمول مجوز قبلی می‌مانند و تمامی تغییرات و نسخه‌های جدید تحت مجوز جدید هستند.
 
 ---
 

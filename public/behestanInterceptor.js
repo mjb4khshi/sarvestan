@@ -2475,6 +2475,13 @@
       sendData('profile_update', { studentId: info.studentId, fullName: info.studentName, isLoggedIn: true });
     }
 
+    // گلستان ۱.۰ علم و صنعت فاقد سرویس‌های .svc بهستان ۲ است؛ از ارسال درخواست‌های ۵۰۰ به .svc جلوگیری کن
+    if (String(window.location.hostname || '').toLowerCase().includes('iust.ac.ir')) {
+      hasSynced = true;
+      console.log('[Sarvestan] Detected Golestan 1.0 (IUST); skipping Behestan 2 .svc active sync');
+      return;
+    }
+
     const effectiveStd = studentId || info.studentId || sessionCache.studentId;
     hasSynced = true;
     console.log('[Sarvestan] Starting paced proactive sync, student:', effectiveStd || '(detecting from reports)');
@@ -2890,6 +2897,10 @@
       } else {
         hasSynced = false;
         triggerProactiveSync();
+      }
+    } else if (event.data.action === 'SARVESTAN_FETCH_OFFERINGS_102') {
+      if (typeof window.__SARVESTAN_FETCH_102_FN__ === 'function') {
+        window.__SARVESTAN_FETCH_102_FN__();
       }
     }
   });

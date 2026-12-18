@@ -67,12 +67,29 @@ function parseIustAuthHtml(html) {
   return { ok: false, error: 'کد امنیتی، شماره دانشجویی یا گذرواژه اشتباه است' };
 }
 
-let lastIustState = { vs: '', ev: '', vsg: '6A475423', cookie: '' };
+let lastIustState = { vs: '', ev: '', vsg: '6A475423', cookie: '', authUrl: '' };
+
+function resolveIustAuthPath(html, fallbackPath = '/Forms/AuthenticateUser/AuthUser.aspx?fid=0%3b1&tck=') {
+  const actM = String(html || '').match(/<form\b[^>]*action="([^"]+)"/i);
+  if (!actM || !actM[1]) return fallbackPath;
+  const raw = actM[1].replace(/&amp;/g, '&').trim();
+  if (/^https?:/i.test(raw)) {
+    try {
+      const u = new URL(raw);
+      return `${u.pathname}${u.search}`;
+    } catch {
+      return fallbackPath;
+    }
+  }
+  if (raw.startsWith('/')) return raw;
+  if (raw.startsWith('./')) return `/Forms/AuthenticateUser/${raw.slice(2)}`;
+  return `/Forms/AuthenticateUser/${raw}`;
+}
 
 /**
  * دریافت تصویر کپچای تازه برای دانشگاه مشخص‌شده
  * @param {string} uniId شناسه دانشگاه ('kntu' | 'sbu' | 'ut' | 'iust')
- * @returns {Promise<{ ok: boolean, captcha?: string, cookie?: string, vs?: string, ev?: string, vsg?: string, error?: string }>}
+ * @returns {Promise<{ ok: boolean, captcha?: string, cookie?: string, vs?: string, ev?: string, vsg?: string, authUrl?: string, error?: string }>}
  */
 export async function fetchDirectCaptcha(uniId = 'kntu') {
   const origin = getUniversityOrigin(uniId);
@@ -96,9 +113,9 @@ export async function fetchDirectCaptcha(uniId = 'kntu') {
         const sessionCookie = mSession ? mSession[0] : '';
         const cookieHeader = `${sessionCookie}; u=; lt=; su=; ft=; f=; seq=`;
 
-        // ۲. فراخوانی اولیه صفحه AuthUser
+        // ۲. فراخوانی AuthUser از مسیر nav.aspx تا سرور lastm به‌روز را خودش برگرداند (بدون هاردکد تاریخ)
         const page1 = await http.get({
-          url: `${origin}/Forms/AuthenticateUser/AuthUser.aspx?fid=0;1&tck=&&&lastm=20240303092318`,
+          url: `${origin}/forms/f0240_process_authnav/nav.aspx?fid=0;1&tck=&`,
           headers: {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
             Cookie: cookieHeader,
@@ -108,6 +125,8 @@ export async function fetchDirectCaptcha(uniId = 'kntu') {
           readTimeout: 20000,
         });
         const html1 = String(page1.data || '');
+        const authPath = resolveIustAuthPath(html1);
+        const authFullUrl = `${origin}${authPath}`;
         const vs1 = (html1.match(/id="__VIEWSTATE"\s+value="([^"]+)"/) || [])[1] || '';
         const ev1 = (html1.match(/id="__EVENTVALIDATION"\s+value="([^"]+)"/) || [])[1] || '';
         const vsg1 = (html1.match(/id="__VIEWSTATEGENERATOR"\s+value="([^"]+)"/) || [])[1] || '6A475423';
@@ -125,18 +144,19 @@ export async function fetchDirectCaptcha(uniId = 'kntu') {
         }).toString();
 
         const page2 = await http.post({
-          url: `${origin}/Forms/AuthenticateUser/AuthUser.aspx?fid=0;1&tck=&&&lastm=20240303092318`,
+          url: authFullUrl,
           data: post00,
           headers: {
             'Content-Type': 'application/x-www-form-urlencoded',
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
             Cookie: cookieHeader,
-            Referer: `${origin}/Forms/AuthenticateUser/AuthUser.aspx?fid=0;1&tck=&&&lastm=20240303092318`,
+            Referer: authFullUrl,
           },
           connectTimeout: 15000,
           readTimeout: 20000,
         });
         const html2 = String(page2.data || '');
+        const authPath2 = resolveIustAuthPath(html2, authPath);
         const vs2 = (html2.match(/id="__VIEWSTATE"\s+value="([^"]+)"/) || [])[1] || vs1;
         const ev2 = (html2.match(/id="__EVENTVALIDATION"\s+value="([^"]+)"/) || [])[1] || ev1;
         const vsg2 = (html2.match(/id="__VIEWSTATEGENERATOR"\s+value="([^"]+)"/) || [])[1] || vsg1;
@@ -154,7 +174,7 @@ export async function fetchDirectCaptcha(uniId = 'kntu') {
           readTimeout: 20000,
         });
 
-        lastIustState = { vs: vs2, ev: ev2, vsg: vsg2, cookie: cookieHeader };
+        lastIustState = { vs: vs2, ev: ev2, vsg: vsg2, cookie: cookieHeader, authUrl: authPath2 };
 
         return {
           ok: true,
@@ -163,6 +183,7 @@ export async function fetchDirectCaptcha(uniId = 'kntu') {
           vs: vs2,
           ev: ev2,
           vsg: vsg2,
+          authUrl: authPath2,
         };
       } catch (err) {
         console.error(`[fetchDirectCaptcha iust native error]`, err);
@@ -209,7 +230,13 @@ export async function fetchDirectCaptcha(uniId = 'kntu') {
     const r = await fetch(`/__sarvestan/direct-captcha?uni=${encodeURIComponent(uniId)}`);
     const j = await r.json();
     if (j?.vs) {
-      lastIustState = { vs: j.vs, ev: j.ev, vsg: j.vsg || '6A475423', cookie: j.cookie || '' };
+      lastIustState = {
+        vs: j.vs,
+        ev: j.ev,
+        vsg: j.vsg || '6A475423',
+        cookie: j.cookie || '',
+        authUrl: j.authUrl || lastIustState.authUrl || '',
+      };
     }
     return j;
   } catch (err) {
@@ -247,6 +274,8 @@ export async function loginViaBehestanDirect(username, password, captcha, cookie
         const curEv = extra?.ev || lastIustState.ev;
         const curVsg = extra?.vsg || lastIustState.vsg || '6A475423';
         const sendCookie = cookie || lastIustState.cookie;
+        const authPath = extra?.authUrl || lastIustState.authUrl || '/Forms/AuthenticateUser/AuthUser.aspx?fid=0%3b1&tck=';
+        const authFullUrl = `${origin}${authPath}`;
 
         // ارسال فرم لاگین act 09 با ViewState معتبر نشست
         const postData = new URLSearchParams({
@@ -261,12 +290,12 @@ export async function loginViaBehestanDirect(username, password, captcha, cookie
         }).toString();
 
         const loginRes = await http.post({
-          url: `${origin}/Forms/AuthenticateUser/AuthUser.aspx?fid=0;1&tck=&&&lastm=20240303092318`,
+          url: authFullUrl,
           data: postData,
           headers: {
             'Content-Type': 'application/x-www-form-urlencoded',
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-            Referer: `${origin}/Forms/AuthenticateUser/AuthUser.aspx?fid=0;1&tck=&&&lastm=20240303092318`,
+            Referer: authFullUrl,
             Cookie: sendCookie,
           },
           connectTimeout: 20000,
@@ -291,6 +320,7 @@ export async function loginViaBehestanDirect(username, password, captcha, cookie
             vs: fresh?.vs || null,
             ev: fresh?.ev || null,
             vsg: fresh?.vsg || null,
+            authUrl: fresh?.authUrl || null,
           };
         }
 
@@ -307,7 +337,7 @@ export async function loginViaBehestanDirect(username, password, captcha, cookie
         const mSid = jar.match(/ASP\.NET_SessionId=([^;, ]+)/i);
         const sid = mSid ? mSid[1] : '';
 
-        lastIustState = { vs: '', ev: '', vsg: '6A475423', cookie: jar };
+        lastIustState = { vs: '', ev: '', vsg: '6A475423', cookie: jar, authUrl: '' };
 
         return {
           ok: true,
@@ -403,6 +433,7 @@ export async function loginViaBehestanDirect(username, password, captcha, cookie
     const curVs = extra?.vs || lastIustState.vs;
     const curEv = extra?.ev || lastIustState.ev;
     const curVsg = extra?.vsg || lastIustState.vsg;
+    const curAuthUrl = extra?.authUrl || lastIustState.authUrl || '';
     const r = await fetch('/__sarvestan/direct-login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -410,16 +441,23 @@ export async function loginViaBehestanDirect(username, password, captcha, cookie
         username: cleanU,
         password: cleanP,
         captcha: cleanC,
-        cookie,
+        cookie: cookie || lastIustState.cookie,
         uniId,
         vs: curVs,
         ev: curEv,
         vsg: curVsg,
+        authUrl: curAuthUrl,
       }),
     });
     const j = await r.json();
     if (j?.vs) {
-      lastIustState = { vs: j.vs, ev: j.ev, vsg: j.vsg || '6A475423', cookie: j.cookie || cookie };
+      lastIustState = {
+        vs: j.vs,
+        ev: j.ev,
+        vsg: j.vsg || '6A475423',
+        cookie: j.cookie || cookie,
+        authUrl: j.authUrl || curAuthUrl,
+      };
     }
     return j;
   } catch (err) {

@@ -1,5 +1,10 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, lazy, Suspense } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
+import { FEATURES } from './constants/features';
+import { extractVahedaShareTokenFromUrl } from './vaheda/engine/shareLink';
+import { fetchOfferedCourses102 } from './services/behestan/client';
+
+const VahedaApp = lazy(() => import('./vaheda/VahedaApp'));
 import { getAnimationLevel } from './services/animationSettings';
 import { ThemeProvider } from './context/ThemeContext';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -118,6 +123,28 @@ function Shell() {
   const [visitedTabs, setVisitedTabs] = useState(() => new Set(['home']));
   const [scheduleDefaultView, setScheduleDefaultView] = useState('cards');
   const [chartModalOpen, setChartModalOpen] = useState(false);
+  const [vahedaOpen, setVahedaOpen] = useState(false);
+  const [vahedaShareToken, setVahedaShareToken] = useState(null);
+
+  useEffect(() => {
+    if (!FEATURES.vaheda) return undefined;
+    const onOpenVaheda = (e) => {
+      if (e?.detail?.shareToken) setVahedaShareToken(e.detail.shareToken);
+      setVahedaOpen(true);
+    };
+    window.addEventListener('sarvestan-open-vaheda', onOpenVaheda);
+
+    // بررسی لینک اشتراک‌گذاری برنامه دوست (?vahedaShare=...) هنگام ورود به صفحه وب
+    try {
+      const token = extractVahedaShareTokenFromUrl(window.location.href);
+      if (token && window.location.href.includes('vahedaShare=')) {
+        setVahedaShareToken(token);
+        setVahedaOpen(true);
+      }
+    } catch {}
+
+    return () => window.removeEventListener('sarvestan-open-vaheda', onOpenVaheda);
+  }, []);
   const [financeModalOpen, setFinanceModalOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   usePrivacyMode();
@@ -415,6 +442,21 @@ function Shell() {
           onNavigate={handleNavigate}
         />
 
+        {/* مینی‌اپ ایزوله «واحدا» (دستیار انتخاب واحد) با بارگذاری تنبل */}
+        {FEATURES.vaheda && vahedaOpen && (
+          <Suspense fallback={null}>
+            <VahedaApp
+              isOpen={vahedaOpen}
+              onClose={() => {
+                setVahedaOpen(false);
+                setVahedaShareToken(null);
+              }}
+              initialShareToken={vahedaShareToken}
+              onFetchOfferingsLive={() => fetchOfferedCourses102()}
+            />
+          </Suspense>
+        )}
+
         {/* پالت جستجوی سریع سراسری */}
         <CommandPalette
           isOpen={paletteOpen}
@@ -497,6 +539,17 @@ export default function App() {
                 window.location.replace(target);
               }}
             />
+          </ThemeProvider>
+        </ErrorBoundary>
+      );
+    }
+
+    // پیش‌نمایش مستقیم گیت اتصال نسخه وب و آیفون با ?webconnect=1
+    if (qs.has('webconnect')) {
+      return (
+        <ErrorBoundary>
+          <ThemeProvider>
+            <WebConnectGate forceShow={true} />
           </ThemeProvider>
         </ErrorBoundary>
       );

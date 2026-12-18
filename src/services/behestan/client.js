@@ -32,6 +32,11 @@ import {
 } from './parsers';
 import { buildReport107FilterXml } from './sharedReportParsers';
 export { buildReport107FilterXml };
+import { estimateCurrentBehestanTermId } from '../calendarHelper';
+import {
+  buildReport102RequestXml,
+  parseReport102Offerings,
+} from '../../vaheda/adapters/kntuReport102Adapter.js';
 import {
   updatePart,
   setScheduleForTerm,
@@ -660,7 +665,49 @@ export async function fetchViewReport(formCode, termOrOptions, extraOptions = {}
     }
     return { ...parsed, outpar };
   }
-  return null;
+  if (String(formCode) === '102') {
+    return { outpar };
+  }
+  return { outpar };
+}
+
+export function computeNextBehestanTermId(termId) {
+  const digits = String(termId || '').replace(/\D/g, '');
+  if (digits.length < 4) return digits;
+  const sem = Number(digits.slice(-1));
+  const year = Number(digits.slice(0, -1));
+  if (sem === 1) return `${year}2`;
+  return `${year + 1}1`;
+}
+
+/** واکشی لیست کامل دروس ارائه‌شده ترم (گزارش ۱۰۲ بهستان) برای مینی‌اپ «واحدا» */
+export async function fetchOfferedCourses102(termId = null) {
+  const currentUni = getSelectedUniversity() || 'kntu';
+  const currentTerm = estimateCurrentBehestanTermId() || '';
+  const nextTerm = computeNextBehestanTermId(currentTerm);
+
+  const tryFetch = async (t) => {
+    const { bmuXml, bmvXml } = buildReport102RequestXml(t);
+    const res = await fetchViewReport('102', {
+      bmuXml,
+      bmvXml,
+      forceMultiFilterSort: true,
+    });
+    if (res?.error) {
+      return { error: res.error, termId: t, universityId: currentUni, faculties: [], sections: [] };
+    }
+    const outpar = res?.outpar || res || {};
+    return parseReport102Offerings(outpar, { termId: t, universityId: currentUni });
+  };
+
+  if (termId) {
+    return tryFetch(termId);
+  }
+
+  // پیش‌فرض انتخاب واحد: ابتدا ترم آینده را می‌گیرد؛ اگر هنوز ارائه نشده بود، خودکار به ترم جاری فالبک می‌زند
+  const nextRes = await tryFetch(nextTerm);
+  if (nextRes?.sections?.length > 0) return nextRes;
+  return tryFetch(currentTerm);
 }
 
 /** واکشی هدفمند گزارش ۱۰۷ فقط برای یک دانشکده با فیلتر BMu (کد دانشکده ۲رقمی) */

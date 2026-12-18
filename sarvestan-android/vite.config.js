@@ -192,8 +192,8 @@ async function fetchIustCaptchaHelper(targetOrigin = 'https://golestan.iust.ac.i
   const sessionCookie = mSession ? mSession[0] : '';
   const cookieHeader = `${sessionCookie}; u=; lt=; su=; ft=; f=; seq=`;
 
-  // ۲. فراخوانی اولیه صفحه AuthUser
-  const r1 = await fetch(`${targetOrigin}/Forms/AuthenticateUser/AuthUser.aspx?fid=0;1&tck=&&&lastm=20240303092318`, {
+  // ۲. فراخوانی AuthUser از مسیر nav.aspx تا سرور خودش lastm به‌روز را بدهد
+  const r1 = await fetch(`${targetOrigin}/forms/f0240_process_authnav/nav.aspx?fid=0;1&tck=&`, {
     headers: {
       'Cookie': cookieHeader,
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
@@ -201,18 +201,23 @@ async function fetchIustCaptchaHelper(targetOrigin = 'https://golestan.iust.ac.i
     },
   });
   const html1 = await r1.text();
+  const actM1 = html1.match(/<form\b[^>]*action="([^"]+)"/i);
+  const rawAct1 = actM1 ? actM1[1].replace(/&amp;/g, '&').trim() : '';
+  const authPath1 = rawAct1
+    ? (rawAct1.startsWith('/') ? rawAct1 : `/Forms/AuthenticateUser/${rawAct1.replace(/^\.\//, '')}`)
+    : (new URL(r1.url || `${targetOrigin}/Forms/AuthenticateUser/AuthUser.aspx?fid=0%3b1&tck=`).pathname + new URL(r1.url || `${targetOrigin}/Forms/AuthenticateUser/AuthUser.aspx?fid=0%3b1&tck=`).search);
   const vs1 = (html1.match(/id="__VIEWSTATE"\s+value="([^"]+)"/) || [])[1] || '';
   const ev1 = (html1.match(/id="__EVENTVALIDATION"\s+value="([^"]+)"/) || [])[1] || '';
   const vsg1 = (html1.match(/id="__VIEWSTATEGENERATOR"\s+value="([^"]+)"/) || [])[1] || '6A475423';
 
   // ۳. هندشیک اکشن 00 برای تولید استیت نشست
-  const r2 = await fetch(`${targetOrigin}/Forms/AuthenticateUser/AuthUser.aspx?fid=0%3b1&tck=&&&lastm=20240303092318`, {
+  const r2 = await fetch(`${targetOrigin}${authPath1}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
       'Cookie': cookieHeader,
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-      'Referer': `${targetOrigin}/Forms/AuthenticateUser/AuthUser.aspx?fid=0;1&tck=&&&lastm=20240303092318`,
+      'Referer': `${targetOrigin}${authPath1}`,
     },
     body: new URLSearchParams({
       '__VIEWSTATE': vs1,
@@ -248,6 +253,7 @@ async function fetchIustCaptchaHelper(targetOrigin = 'https://golestan.iust.ac.i
     vs: vs2,
     ev: ev2,
     vsg: vsg2,
+    authUrl: authPath1,
   };
 }
 
@@ -350,6 +356,7 @@ function sbuLoginPlugin() {
               }
 
               // ۲. ارسال فرم لاگین act 09 با ViewState معتبر نشست
+              const authPath = body.authUrl || '/Forms/AuthenticateUser/AuthUser.aspx?fid=0%3b1&tck=';
               const postParams = new URLSearchParams({
                 '__VIEWSTATE': curVs,
                 '__VIEWSTATEGENERATOR': curVsg,
@@ -361,12 +368,12 @@ function sbuLoginPlugin() {
                 'TicketTextBox': '',
               });
 
-              const loginRes = await fetch(`${targetOrigin}/Forms/AuthenticateUser/AuthUser.aspx?fid=0%3b1&tck=&&&lastm=20240303092318`, {
+              const loginRes = await fetch(`${targetOrigin}${authPath}`, {
                 method: 'POST',
                 headers: {
                   'Content-Type': 'application/x-www-form-urlencoded',
                   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-                  Referer: `${targetOrigin}/Forms/AuthenticateUser/AuthUser.aspx?fid=0;1&tck=&&&lastm=20240303092318`,
+                  Referer: `${targetOrigin}${authPath}`,
                   Cookie: curCookie,
                 },
                 body: postParams.toString(),
@@ -392,6 +399,7 @@ function sbuLoginPlugin() {
                   vs: fresh?.vs || null,
                   ev: fresh?.ev || null,
                   vsg: fresh?.vsg || null,
+                  authUrl: fresh?.authUrl || null,
                 }));
                 return;
               }
@@ -984,7 +992,11 @@ export default defineConfig({
           proxy.on('proxyRes', (proxyRes, req, res) => {
             const loc = proxyRes.headers['location'];
             if (loc) {
-              proxyRes.headers['location'] = loc.replace(/^https?:\/\/golestan\.iust\.ac\.ir/i, '/iust-api');
+              if (/^https?:\/\/golestan\.iust\.ac\.ir/i.test(loc)) {
+                proxyRes.headers['location'] = loc.replace(/^https?:\/\/golestan\.iust\.ac\.ir/i, '/iust-api');
+              } else if (loc.startsWith('/') && !loc.startsWith('/iust-api')) {
+                proxyRes.headers['location'] = `/iust-api${loc}`;
+              }
             }
             // چرخش کوکی (نشست/بلیط) باید در jar سرور بنشیند
             const rotated = typeof proxyRes.headers['set-cookie'] === 'function'
