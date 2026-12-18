@@ -88,6 +88,7 @@ const UNIVERSITY_REPORT_LABELS = {
   aut: { chartCode: '۲۸۴', rulesCode: '۱۰۷', refreshLabel: 'به‌روزرسانی ۱۰۷', rulesName: 'گزارش ۱۰۷' },
   sbu: { chartCode: '۲۷۲', rulesCode: '۲۷۱', refreshLabel: 'به‌روزرسانی ۲۷۲ و ۲۷۱', rulesName: 'گزارش ۲۷۱' },
   ut: { chartCode: '۱۲۷۲', rulesCode: '۱۲۲۵', refreshLabel: 'به‌روزرسانی ۱۲۷۲ و ۱۲۲۵', rulesName: 'گزارش ۱۲۲۵' },
+  iust: { chartCode: '۲۷۲', rulesCode: '۱۲۲۵', refreshLabel: 'به‌روزرسانی ۲۷۲ و ۱۲۲۵', rulesName: 'گزارش ۱۲۲۵', golestan1Only: true },
 };
 
 function DataSourcePill({ fallbackMode, isAnonymousTemplate, fetchedFaculties, uniMeta, hasPrereqForm }) {
@@ -101,7 +102,7 @@ function DataSourcePill({ fallbackMode, isAnonymousTemplate, fetchedFaculties, u
   if (fallbackMode === FALLBACK_MODES.FULL_DYNAMIC) {
     return (
       <span className="text-[9.5px] font-black px-2 py-0.5 rounded-lg bg-success-soft text-success border border-success/30 shrink-0">
-        {hasPrereqForm
+        {hasPrereqForm || uniMeta.golestan1Only
           ? `زنده ${uniMeta.chartCode} + ${uniMeta.rulesCode}`
           : `زنده ${uniMeta.chartCode} + ${uniMeta.rulesCode} (${toFaDigits((fetchedFaculties || []).length)} دانشکده)`}
       </span>
@@ -117,7 +118,7 @@ function DataSourcePill({ fallbackMode, isAnonymousTemplate, fetchedFaculties, u
   if (fallbackMode === FALLBACK_MODES.REPORT_284_ONLY) {
     return (
       <span className="text-[9.5px] font-black px-2 py-0.5 rounded-lg bg-base-500/25 text-warn border border-warn/35 shrink-0">
-        فقط سرفصل {uniMeta.chartCode}
+        {uniMeta.golestan1Only ? `چارت ${uniMeta.chartCode}` : `فقط سرفصل ${uniMeta.chartCode}`}
       </span>
     );
   }
@@ -370,6 +371,37 @@ export default function CurriculumChartModal({
     setSessionExpiredAlert('');
     setRefresh107Progress(null);
     try {
+      if (uniId === 'iust' || uniMeta.golestan1Only) {
+        if (!isSessionAlive()) {
+          setSessionExpiredAlert('نشست گلستان علم و صنعت منقضی شده است.');
+          return;
+        }
+        const [{ runReport, parseIustReport272 }, { parseLivePrereqProgram }, { updatePart }] = await Promise.all([
+          import('../services/behestan/golestan1'),
+          import('../services/behestan/sharedReportParsers'),
+          import('../services/behestan/store'),
+        ]);
+        setRefresh107Progress({ done: 1, total: 2, faculty: uniMeta.chartCode });
+        const rep272 = await runReport('272');
+        const { curriculumReport } = parseIustReport272(rep272.xmlDat);
+        if (curriculumReport) updatePart({ curriculumReport });
+
+        setRefresh107Progress({ done: 2, total: 2, faculty: uniMeta.rulesCode });
+        const rep1225 = await runReport('1225');
+        const prereqGraph = parseLivePrereqProgram({ BMt: rep1225.xmlDat }, '1225');
+        if (prereqGraph && Object.keys(prereqGraph.byCode || {}).length) {
+          updatePart({ prereqGraph });
+        }
+
+        if (curriculumReport || prereqGraph) {
+          setCurriculumTick((t) => t + 1);
+          showNotice(`گزارش‌های ${uniMeta.chartCode} و ${uniMeta.rulesCode} با موفقیت به‌روز شد ✓`, 'success');
+        } else {
+          showNotice(`دریافت گزارش‌های ${uniMeta.chartCode} و ${uniMeta.rulesCode} ناموفق بود.`, 'warn');
+        }
+        return;
+      }
+
       if (hasPrereqForm) {
         if (isExtEnv) {
           const loader = Object.values(EXTENSION_BRIDGE_LOADERS)[0];

@@ -16,14 +16,20 @@
  */
 
 import { getUniversityOrigin, getSessionSnapshot, saveManualSession } from './session';
+import { simplifyRoomName } from '../../utils/roomUtils';
 import {
   cleanHtml,
   normalizeCourseName,
   normalizeDayName,
   normalizeTimeRange,
   normalizeRegStatus,
+  termIdToLabel,
+  faDigits,
   toNum,
+  parseReport78Schedule,
+  parseReport428Exams,
 } from './parsers';
+import { parseXmlGridRows, parseReport272Curriculum, cleanReportHtml } from './sharedReportParsers';
 
 const DEBUG_KEY = 'sarvestan_iust_debug';
 
@@ -38,19 +44,20 @@ function nativeHttp() {
 const FORM_PAGES = {
   '0;11130': '/Forms/F0213_PROCESS_SYSMENU/F0213_01_PROCESS_SYSMENU_Dat.aspx',
   '0;10190': '/Forms/F0546_PROCESS_STDREQINFO/F0546_01_PROCESS_STDREQINFO_Dat.aspx',
+  '0;12310': '/Forms/F1802_PROCESS_MNG_STDJAMEHMON/F1802_01_PROCESS_MNG_STDJAMEHMON_Dat.aspx',
   '0;15450': '/Forms/F1312_PROCESS_STDPAYD_ONLINE/F1312_01_PROCESS_STDPAYD_ONLINE_Dat.aspx',
 };
 const REP_FILTER_PAGE = '/Forms/F0202_PROCESS_REP_FILTER/F0202_01_PROCESS_REP_FILTER_Dat.aspx';
 
 /**
- * مهرهای زمانی تغییر فایل‌های IIS در سرور علم و صنعت.
- * checkmodi در کلاینت گلستان این مقدار را با تاریخ واقعی مقایسه می‌کند.
+ * مهرهای زمانی fallback در صورت عدم ریدایرکت nav.aspx (به‌روزشده از HAR واقعی ۱۴۰۵)
  */
 const FORM_LASTM = {
-  '0;11130': '20260203065644',
+  '0;11130': '20261004131856',
   '0;10190': '20260420065430',
+  '0;12310': '20260221101408',
   '0;15450': '20260420074446',
-  rep: '20260119060814',
+  rep: '20261004131852',
 };
 
 export function formPagePath(fid) {
@@ -182,7 +189,7 @@ function redactBody(body) {
       const k = kv.slice(0, i);
       const v = kv.slice(i + 1);
       if (/__VIEWSTATE$|__EVENTVALIDATION$/i.test(k)) return `${k}=<${v.length}>`;
-      return `${k}=${v.length > 120 ? v.slice(0, 120) + '…' : v}`;
+      return `${k}=${v.length > 120 ? v.slice(0, 120) + '...' : v}`;
     })
     .join('&')
     .slice(0, 1400);
@@ -264,10 +271,58 @@ export function checkGolestanSessionError(html) {
   return null;
 }
 
-/** مقدار یک input از HTML */
+/**
+ * استخراج امن مقدار متغیرهای رشته‌ای جاوااسکریپت با پشتیبانی از escape مثل \'
+ * (در گلستان ۱.۰ مقادیر xmlDat، T01XML، T02XML، T03XML، F15871 و XmlVarPri این‌طور تولید می‌شوند)
+ */
+export function extractJsStringVar(html, varName) {
+  const text = String(html || '');
+  const re = new RegExp(`(?:var\\s+|\\b)${varName}\\s*=\\s*(['"])`, 'gi');
+  let best = '';
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const quote = m[1];
+    let i = m.index + m[0].length;
+    let out = '';
+    while (i < text.length) {
+      const ch = text[i];
+      if (ch === '\\' && i + 1 < text.length) {
+        const nxt = text[i + 1];
+        if (nxt === "'" || nxt === '"' || nxt === '\\') {
+          out += nxt;
+          i += 2;
+          continue;
+        }
+        if (nxt === 'n') {
+          out += '\n';
+          i += 2;
+          continue;
+        }
+        if (nxt === 'r') {
+          out += '\r';
+          i += 2;
+          continue;
+        }
+        if (nxt === 't') {
+          out += '\t';
+          i += 2;
+          continue;
+        }
+      }
+      if (ch === quote) break;
+      out += ch;
+      i++;
+    }
+    if (out.length > best.length) best = out;
+  }
+  return best;
+}
+
+/** مقدار یک input از HTML (صرف‌نظر از ترتیب name و value) */
 function hiddenValue(html, key) {
-  const tag = (String(html).match(new RegExp('<input[^>]*name="' + key + '"[^>]*>', 'i')) || [])[0] || '';
-  return (tag.match(/value="([^"]*)"/i) || [])[1] || '';
+  const re = new RegExp(`<input\\b[^>]*\\bname="${key}"[^>]*>`, 'i');
+  const tag = (String(html).match(re) || [])[0] || '';
+  return (tag.match(/\bvalue="([^"]*)"/i) || [])[1] || '';
 }
 
 /** استخراج داده‌های وب‌فرم و متغیرهای SavAut */
@@ -325,8 +380,9 @@ export function parseWebForm(html) {
     fields,
     inputs,
     formAction: formAction.replace(/&amp;/g, '&'),
-    xmlVarPri: (text.match(/XmlVarPri\s*=\s*'([^']*)'/i) || [])[1] || '',
-    xmlVarPub: (text.match(/XmlVarPub\s*=\s*'([^']*)'/i) || [])[1] || '',
+    xmlVarPri: extractJsStringVar(text, 'XmlVarPri') || (text.match(/XmlVarPri\s*=\s*'([^']*)'/i) || [])[1] || '',
+    xmlVarPub: extractJsStringVar(text, 'XmlVarPub') || (text.match(/XmlVarPub\s*=\s*'([^']*)'/i) || [])[1] || '',
+    xmlDat: extractJsStringVar(text, 'xmlDat'),
     html: text,
   };
 }
@@ -384,11 +440,8 @@ function postBody(page, { action, txtMiddle = '<r/>', ticket, xmlPri = '', xmlPu
   if (xmlPub) values.XmlPubPrm = xmlPub;
   if (xmlMoredi) values.XmlMoredi = xmlMoredi;
 
-  const ft = page.ft || '';
-  const f = page.fid || '';
-  const seq = page.seq || '';
-  const su = page.su || '';
-  values.ex = ft && f ? `${ft}|${f}|${seq}|${su}` : '';
+  // در HAR واقعی مرورگر، مقدار ex خالی ارسال می‌شود
+  values.ex = '';
 
   return new URLSearchParams(values).toString();
 }
@@ -424,38 +477,52 @@ export async function openAndPost(fid, { action = '08', overrides = {}, referer 
 }
 
 /**
- * باز کردن فرم در گلستان ۱.۰ با هندشیک AuthNav و فراخوانی صفحه _Dat.aspx
- * به همراه ارسال اکشن مقدماتی 00 جهت مقداردهی وضعیت فرم.
+ * باز کردن فرم در گلستان ۱.۰ صرفاً با یک درخواست GET به AuthNav (nav.aspx)
+ * سرور با ریدایرکت ۳۰۲ مستقیم صفحه _Dat.aspx با lastm زنده و تیکت تازه برمی‌گرداند.
+ * (برخلاف قبل، دو بار GET نمی‌زنیم تا تیکت یک‌بارمصرف نسوزد!)
  */
 export async function openForm(fid, { referer = '', init = true } = {}) {
   const origin = getUniversityOrigin('iust');
   const tck = rawTicket();
-  persistJar(applyFormCookies(fid, jarOf() || lastJar));
+  // مهم: کوکی‌های ft/f/seq را قبل از پاسخ سرور دستکاری نکن!
+  // در گلستان ۱.۰ سرور ft/f قبلی را در کوکی چک می‌کند و تغییر زودهنگام آن باعث کد ۵۶ (AutoLogOff) می‌شود.
   const dat = formPagePath(fid);
+  const ref = referer || `${origin}/_Templates/Commander.htm`;
 
-  // مرحله ۱: ثبت ناوبری در هندلر ناوبری گلستان (AuthNav)
-  // این درخواست به IIS اجازه انتقال نشست به فرم مقصد را می‌دهد و مانع AutoLogOff (کد ۵۶) می‌شود
-  if (tck) {
-    try {
-      const navRnd = Math.random();
-      const navUrl = `/forms/f0240_process_authnav/nav.aspx?r=${navRnd}&fid=${encodeURIComponent(fid)}&b=0&l=0&tck=${tck}`;
-      await g1Fetch(navUrl, { method: 'GET', referer: referer || `${origin}/_Templates/Commander.htm` });
-    } catch {}
+  const navRnd = Math.random();
+  const navUrl = tck
+    ? `/forms/f0240_process_authnav/nav.aspx?r=${navRnd}&fid=${fid}&b=0&l=0&tck=${tck}`
+    : pagePath(dat, fid, tck);
+
+  let html = await g1Fetch(navUrl, { method: 'GET', referer: ref });
+  let page = parseWebForm(html);
+
+  // فال‌بک: اگر به هر دلیلی nav.aspx بدنهٔ فرم برنگرداند، مسیر مستقیم _Dat.aspx را امتحان کن
+  if (!page.vs && !page.xmlDat) {
+    const fallbackUrl = pagePath(dat, fid, page.ticket || rawTicket());
+    html = await g1Fetch(fallbackUrl, { method: 'GET', referer: ref });
+    page = parseWebForm(html);
   }
 
-  const url = pagePath(dat, fid, tck);
-  const ref = referer || `${origin}/forms/f0240_process_authnav/nav.htm?r=${Math.random()}&fid=${encodeURIComponent(fid)}&b=0&l=0&tck=${tck}`;
-  const html = await g1Fetch(url, { method: 'GET', referer: ref });
-  let page = parseWebForm(html);
-  debugPush({ fid, url, html, stage: 'open' });
+  debugPush({ fid, url: navUrl, html, stage: 'open' });
 
-  if (!page.vs) {
+  const resolvedUrl = resolveFormAction(dat, page.formAction) || pagePath(dat, fid, page.ticket || tck);
+  if (page.ticket) saveManualSession({ ticket: page.ticket });
+
+  if (!page.vs && !page.xmlDat) {
     throw new Error('صفحهٔ فرم گلستان بازگشت نشد (VIEWSTATE خالی) — نشست منقضی است');
   }
 
-  const state = { fid, url, page, ticket: page.ticket || tck };
+  const state = {
+    fid,
+    url: resolvedUrl,
+    page,
+    ticket: page.ticket || tck,
+    instantXmlDat: page.xmlDat && page.xmlDat.includes('<row') ? page.xmlDat : '',
+  };
 
-  if (init) {
+  // گزارش‌های isb=4 (مثل ۴۲۳ و ۱۲۲۵) همین اول در GET اول xmlDat کامل را برمی‌گردانند و نیاز به act=00 ندارند
+  if (init && !state.instantXmlDat && page.vs) {
     const html0 = await postForm(state, { action: '00' });
     const page0 = parseWebForm(html0);
     debugPush({ fid, url: state.url, html: html0, stage: 'init' });
@@ -492,19 +559,28 @@ export async function postForm(state, { action = '08', overrides = {}, xmlPri = 
 
 /**
  * تجزیهٔ مقادیر XML برچسب‌گذاری شده از فیلد TxtMiddle
- * مثال: <F15201 val="402000001" /><F51801 val="دانشجوي نمونه" />
+ * مثال: <F15201 val="402000001" /><F51801 val="نام‌خانوادگی نام" />
  */
 export function parseTxtMiddleXml(htmlOrTxt) {
   let xml = String(htmlOrTxt || '');
-  if (xml.includes('name="TxtMiddle"')) {
-    const m = xml.match(/name="TxtMiddle"[^>]*value="([^"]*)"/i);
-    xml = m
-      ? m[1]
+  if (/name="TxtMiddle"/i.test(xml) || /id="TxtMiddle"/i.test(xml)) {
+    const tagM = xml.match(/<(?:input|textarea)\b[^>]*(?:name|id)="TxtMiddle"[^>]*>/i);
+    const valM = tagM ? tagM[0].match(/\bvalue="([^"]*)"/i) : null;
+    xml = valM
+      ? valM[1]
           .replace(/&quot;/g, '"')
           .replace(/&amp;/g, '&')
           .replace(/&lt;/g, '<')
           .replace(/&gt;/g, '>')
       : '';
+    // فال‌بک اگر خود تگ‌های &lt;F15201 val=&quot;...&quot; در بدنه صفحه آمده باشند
+    if (!xml && /&lt;[A-Z]\d{4,5}\s+val=&quot;/i.test(String(htmlOrTxt || ''))) {
+      xml = String(htmlOrTxt || '')
+        .replace(/&quot;/g, '"')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>');
+    }
   }
   const dict = {};
   for (const m of xml.matchAll(/<([A-Za-z0-9_]+)\s+val="([^"]*)"/gi)) {
@@ -552,17 +628,14 @@ export function parseGolestanReport(html) {
 
   try {
     const text = String(html || '');
-    const datMatch =
-      text.match(/xmlDat\s*=\s*'([^']*)'/) ||
-      text.match(/xmlDat\s*=\s*"([^"]*)"/) ||
-      text.match(/name="xmlDat"[^>]*value="([^"]*)"/i);
-    const strcMatch =
-      text.match(/xmlStrc\s*=\s*'([^']*)'/) ||
-      text.match(/xmlStrc\s*=\s*"([^"]*)"/) ||
-      text.match(/name="xmlStrc"[^>]*value="([^"]*)"/i);
-
-    const rawDat = datMatch ? datMatch[1] : '';
-    const rawStrc = strcMatch ? strcMatch[1] : '';
+    const rawDat =
+      extractJsStringVar(text, 'xmlDat') ||
+      (text.match(/name="xmlDat"[^>]*value="([^"]*)"/i) || [])[1] ||
+      '';
+    const rawStrc =
+      extractJsStringVar(text, 'xmlStrc') ||
+      (text.match(/name="xmlStrc"[^>]*value="([^"]*)"/i) || [])[1] ||
+      '';
 
     if (rawDat && rawDat !== '<root></root>' && rawDat !== '<Root/>') {
       const headers = [];
@@ -585,7 +658,7 @@ export function parseGolestanReport(html) {
       }
 
       const rows = [];
-      const rowMatches = [...rawDat.matchAll(/<N\b([^>]+)\/?>/gi)];
+      const rowMatches = [...rawDat.matchAll(/<(?:row|N)\b([^>]+)\/?>/gi)];
       for (const rm of rowMatches) {
         const attrStr = rm[1];
         const attrs = {};
@@ -655,11 +728,19 @@ export function columnIndex(headers, patterns, { exclude = [] } = {}) {
 /**
  * فرم ۰;۱۰۱۹۰ (F0546) — دریافت اطلاعات شخصی و تحصیلی دانشجو
  */
+export function normalizeIustLastFirstName(raw) {
+  const clean = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  const parts = clean.split(' ');
+  if (parts.length === 2) return `${parts[1]} ${parts[0]}`;
+  return clean;
+}
+
 export async function fetchStudentInfo() {
   const { html } = await openAndPost('0;10190', { action: '08' });
   const dict = parseTxtMiddleXml(html);
 
-  const fullName = dict.F51801 || '';
+  const fullName = normalizeIustLastFirstName(dict.F51801 || '');
   const faculty = dict.F61151 || '';
   const studentId = dict.F15201 || '';
   const nationalCode = dict.F15251 || '';
@@ -750,40 +831,59 @@ export async function fetchFinance() {
 
 /**
  * ساخت بدنهٔ فیلتر گزارش XmlPriPrm با پارامترهای ارسالی
+ * مهم: targetTerm فقط روی فیلتر ترم (uqid="15" یا id="F4350*") اعمال می‌شود؛
+ * بقیهٔ فیلترها (در گزارش‌های ۴۲۸ و ۲۷۲) باید مقدار پیش‌فرض f خودشان را حفظ کنند!
  */
-function buildXmlPriPrm(xmlVarPri, targetTerm) {
+export function buildXmlPriPrm(xmlVarPri, targetTerm = null) {
   const nMatches = [...String(xmlVarPri || '').matchAll(/<N\b([^>]+)\/?>/gi)];
   if (!nMatches.length) {
     if (targetTerm) {
-      return `<Root><N UQID="15" id="43504" F="${targetTerm}" T="${targetTerm}"/></Root>`;
+      return `<Root><N UQID="15" id="4" F="${targetTerm}" T="${targetTerm}"/></Root>`;
     }
     return '<Root/>';
   }
   const nodes = nMatches.map((m) => {
     const raw = m[1];
-    const uqid = (raw.match(/\buqid="([^"]*)"/i) || [])[1] || '15';
+    const uqid = (raw.match(/\buqid="([^"]*)"/i) || [])[1] || '';
     const rawId = (raw.match(/\bid="([^"]*)"/i) || [])[1] || '';
-    const id = rawId.length > 5 ? rawId.substr(5, rawId.length - 5) : rawId;
-    const f = targetTerm || (raw.match(/\bf="([^"]*)"/i) || [])[1] || '';
-    const t = targetTerm || (raw.match(/\bt="([^"]*)"/i) || [])[1] || f;
-    return `<N UQID="${uqid}" id="${id}" F="${f}" T="${t}"/>`;
+    const caption = (raw.match(/\bc="([^"]*)"/i) || [])[1] || '';
+    const id = rawId.length > 5 ? rawId.slice(5) : rawId;
+    const defF = (raw.match(/\bf="([^"]*)"/i) || [])[1] || '';
+    const defT = (raw.match(/\bt="([^"]*)"/i) || [])[1] || '';
+    const isTermParam =
+      uqid === '15' || /^F4350/i.test(rawId) || /ترم/.test(caption);
+    const f = isTermParam && targetTerm ? String(targetTerm) : defF;
+    const t = isTermParam && targetTerm ? String(targetTerm) : (defT || f);
+    return `<N UQID="${uqid}" id="${id}" F="${xmlAttr(f)}" T="${xmlAttr(t)}"/>`;
   });
   return `<Root>${nodes.join('')}</Root>`;
 }
 
 /**
  * اجرای گزارش گلستان ۱.۰ (F0202_PROCESS_REP_FILTER)
- * گزارش ۷۸: برنامه هفتگی، ۸۸: ثبت‌نام، ۴۲۸: کارت امتحان
+ * - ۴۲۳: نتیجه ثبت‌نام (isb=4 — فوری در همان GET اول!)
+ * - ۷۸: برنامه هفتگی
+ * - ۴۲۸: کارت امتحان پایان‌ترم
+ * - ۲۷۲: تطبیق دروس دانشجو برای فارغ‌التحصیلی (چارت کامل + تمام نمرات گذرانده!)
  */
 export async function runReport(reportId, { term = null } = {}) {
   const fid = `1;${reportId}`;
   const state = await openForm(fid);
 
-  // استخراج ترم پیش‌فرض از فیلتر دریافتی فرم
-  const defTerm = (state.page.xmlVarPri.match(/f="(\d{4})"/i) || [])[1] || '4051';
-  const targetTerm = term || defTerm;
+  // گزارش‌های isb=4 (مثل ۴۲۳ و ۱۲۲۵) در همان GET اول xmlDat کامل را برگردانده‌اند
+  if (state.instantXmlDat) {
+    const xmlDat = state.instantXmlDat;
+    const rows = parseXmlGridRows(xmlDat);
+    const detectedTerm = (rows[0]?.B1 && /^\d{4}$/.test(rows[0].B1)) ? rows[0].B1 : (term || '');
+    const tables = parseGolestanReport(state.page.html);
+    return { fid, html: state.page.html, xmlDat, tables, page: state.page, termId: detectedTerm };
+  }
 
-  // ارسال اکشن 09 جهت پردازش و بازگرداندن داده‌های گزارش
+  // استخراج ترم پیش‌فرض فقط از گرهٔ ترم در XmlVarPri
+  const termNodeM = String(state.page.xmlVarPri || '').match(/<N\b[^>]*(?:uqid="15"|id="F4350\d*")[^>]*\bf="(\d{4})"/i);
+  const defTerm = (termNodeM && termNodeM[1]) || '';
+  const targetTerm = term || defTerm || null;
+
   const xmlPri = buildXmlPriPrm(state.page.xmlVarPri, targetTerm);
   const html = await postForm(state, {
     action: '09',
@@ -796,8 +896,388 @@ export async function runReport(reportId, { term = null } = {}) {
   if (next.ticket) saveManualSession({ ticket: next.ticket });
   debugPush({ fid, url: `report/${reportId}`, html, stage: 'report' });
 
+  const xmlDat = next.xmlDat || extractJsStringVar(html, 'xmlDat');
   const tables = parseGolestanReport(html);
-  return { fid, html, tables, page: next, termId: targetTerm };
+  return { fid, html, xmlDat, tables, page: next, termId: targetTerm || '' };
+}
+
+/** پارس فیلدهای JS صفحه F1802 (مانند F51851='نام‌خانوادگی نام') */
+function parseJsFieldAssignments(html) {
+  const dict = {};
+  const text = String(html || '');
+  for (const m of text.matchAll(/\b([A-Z]\d{4,5})\s*=\s*'([^']*)'/g)) {
+    dict[m[1]] = cleanHtml(m[2]).replace(/\s+/g, ' ').trim();
+  }
+  return dict;
+}
+
+/** پارس یک جدول XML به شکل <Root><N .../></Root> (T01XML / T02XML / T03XML) */
+function parseXmlNNodes(xml) {
+  const list = [];
+  for (const m of String(xml || '').matchAll(/<N\b([^>]+)\/?>/gi)) {
+    const attrs = {};
+    for (const am of m[1].matchAll(/([A-Za-z0-9_]+)="([^"]*)"/gi)) {
+      attrs[am[1]] = cleanHtml(am[2]).replace(/\s+/g, ' ').trim();
+    }
+    list.push(attrs);
+  }
+  return list;
+}
+
+/**
+ * تجزیه پاسخ اکشن 08 فرم 0;12310 (F1802 — اطلاعات جامع دانشجو)
+ * شامل: پروفایل کامل، عکس دانشجو (F15871)، معدل کل، واحدهای گذرانده و خلاصه همهٔ ترم‌ها (T01XML)
+ */
+export function parseF1802Comprehensive(html) {
+  const fields = parseJsFieldAssignments(html);
+  const photoRaw = extractJsStringVar(html, 'F15871');
+  const photo = photoRaw && /^data:image\//i.test(photoRaw) ? photoRaw : undefined;
+
+  const t01Xml = extractJsStringVar(html, 'T01XML');
+  const termNodes = parseXmlNNodes(t01Xml);
+  const transcripts = termNodes
+    .map((n) => {
+      const termId = String(n.F4350 || '').replace(/[^\d]/g, '');
+      if (!termId) return null;
+      const termGpa = String(n.F4360 || '').trim();
+      const cumGpa = String(n.CumGPA || '').trim();
+      const passedUnits = toNum(n.F4370) ?? toNum(n.F4180) ?? 0;
+      const totalPassedUnits = toNum(n.CumPas) ?? 0;
+      const registeredUnits = toNum(n.F4365) ?? 0;
+      const cumulativeRegisteredUnits = toNum(n.CumGet) ?? 0;
+      const droppedUnits = toNum(n.F4375) ?? 0;
+      const failedUnits = toNum(n.F4385) ?? 0;
+      return {
+        termId,
+        termTitle: termIdToLabel(termId),
+        termGpa: termGpa || 'ـ',
+        cumulativeGpa: cumGpa || termGpa || 'ـ',
+        passedUnits,
+        totalPassedUnits,
+        registeredUnits,
+        cumulativeRegisteredUnits,
+        droppedUnits,
+        failedUnits,
+        status: n.F4455 || '',
+        standing: (toNum(termGpa) || 0) >= 17 ? 'ممتاز' : 'عادی',
+        courses: [],
+      };
+    })
+    .filter(Boolean);
+
+  const facultyRaw = (fields.F61151 || '').replace(/\[[^\]]*\]/g, '').trim();
+  const major = fields.F17551 || facultyRaw || '';
+  const gpa = fields.F41701 || (transcripts.length ? transcripts[transcripts.length - 1].cumulativeGpa : '');
+  const passedUnits = toNum(fields.F41801) ?? (transcripts.length ? transcripts[transcripts.length - 1].totalPassedUnits : undefined);
+
+  const profile = {
+    fullName: normalizeIustLastFirstName(fields.F51851 || ''),
+    fatherName: fields.F34501 || '',
+    studentStatus: fields.F43301 || 'مشغول به تحصیل',
+    faculty: facultyRaw || major,
+    major,
+    level: fields.F41301 || 'کارشناسی',
+    period: fields.F41351 || '',
+    gpa: gpa || '',
+    passedUnits,
+    advisor: fields.F51852 || '',
+    photo,
+    university: 'iust',
+  };
+
+  const latestTermId = transcripts.length ? transcripts[transcripts.length - 1].termId : '';
+  return { profile, transcripts, latestTermId, rawFields: fields };
+}
+
+/**
+ * تجزیه پاسخ اکشن 15 فرم 0;12310 (F1802 — جزئیات مالی و دروس یک ترم)
+ * T01XML: تراز مالی کل و بدهی (مثل "10,000,000بد")
+ * T02XML: دروس آن ترم
+ * T03XML: رسیدهای پرداخت الکترونیکی
+ */
+export function parseF1802TermDetail(html, termId = '') {
+  const t01 = parseXmlNNodes(extractJsStringVar(html, 'T01XML'));
+  const t02 = parseXmlNNodes(extractJsStringVar(html, 'T02XML'));
+  const t03 = parseXmlNNodes(extractJsStringVar(html, 'T03XML'));
+
+  // آخرین ردیف T01XML معمولاً جمع کل بدهی و پرداخت دانشجو در کل دوره است
+  const summaryRow = t01.length ? t01[t01.length - 1] : null;
+  let debtRial = 0;
+  let totalBillRial = 0;
+  let totalPaidRial = 0;
+  let status = 'تسویه کامل';
+
+  if (summaryRow) {
+    totalBillRial = toNum(summaryRow.F7) || 0;
+    totalPaidRial = toNum(summaryRow.F8) || 0;
+    const rawBal = String(summaryRow.F9 || '');
+    const balNum = toNum(rawBal) || 0;
+    if (/بس/.test(rawBal)) {
+      debtRial = 0;
+      status = 'بستانکار';
+    } else if (/بد/.test(rawBal) || balNum > 0) {
+      debtRial = balNum;
+      status = debtRial > 0 ? 'بدهکار' : 'تسویه کامل';
+    } else if (totalBillRial > totalPaidRial) {
+      debtRial = totalBillRial - totalPaidRial;
+      status = 'بدهکار';
+    }
+  }
+
+  const transactions = t03.map((n) => {
+    const amountRial = toNum(n.F4) || 0;
+    return {
+      id: n.F1 || '',
+      bank: n.F2 || '',
+      date: (n.F3 || '').replace(/\./g, '/'),
+      amountRial,
+      amountToman: Math.floor(amountRial / 10),
+      status: n.F5 || 'پرداخت الکترونیکی',
+      termId,
+    };
+  });
+
+  const debtToman = Math.floor(debtRial / 10);
+  const finance = summaryRow
+    ? {
+        totalDebtRial: debtRial,
+        totalDebtToman: debtToman,
+        status,
+        termsSummary: [
+          {
+            termId: termId || '4051',
+            termDesc: termId ? termIdToLabel(termId) : '',
+            totalBillRial,
+            totalPaidRial,
+            debtRial,
+            debtToman,
+            status,
+          },
+        ],
+        transactions,
+      }
+    : null;
+
+  const courses = t02
+    .map((n) => {
+      const codeGroup = String(n.F1 || '');
+      const code = (codeGroup.match(/^(\d+)/) || [])[1] || '';
+      const group = (codeGroup.match(/_(\d+)/) || [])[1] || '';
+      const name = normalizeCourseName(n.F2 || '');
+      if (!name) return null;
+      return {
+        id: code ? `${code}_${termId}` : `${name}_${termId}`,
+        code,
+        group,
+        name,
+        units: toNum(n.F3) || 0,
+        type: n.F9 || '',
+        termId,
+        isLive: true,
+        regStatus: 'registered',
+      };
+    })
+    .filter(Boolean);
+
+  return { finance, courses, transactions };
+}
+
+/**
+ * دریافت اطلاعات جامع دانشجو از فرم 0;12310 (F1802)
+ */
+export async function fetchComprehensive1802(studentId) {
+  const sid = String(studentId || '').trim();
+  const state = await openForm('0;12310');
+  const html08 = await postForm(state, {
+    action: '08',
+    overrides: { F41251: sid, F01951: '', F02001: '' },
+  });
+  const next08 = parseWebForm(html08);
+  if (next08.ticket) saveManualSession({ ticket: next08.ticket });
+  const comp = parseF1802Comprehensive(html08);
+
+  let finance = null;
+  const targetTerm = comp.latestTermId || '4051';
+  if (next08.vs && targetTerm) {
+    try {
+      const state15 = {
+        ...state,
+        page: next08,
+        url: resolveFormAction(state.url, next08.formAction) || state.url,
+        ticket: next08.ticket || state.ticket,
+      };
+      const html15 = await postForm(state15, {
+        action: '15',
+        overrides: { F41251: sid, F01951: '', F02001: '', F43501: targetTerm },
+      });
+      const next15 = parseWebForm(html15);
+      if (next15.ticket) saveManualSession({ ticket: next15.ticket });
+      const det = parseF1802TermDetail(html15, targetTerm);
+      finance = det.finance;
+    } catch (e) {
+      console.warn('[fetchComprehensive1802 act=15 warning]', e?.message || e);
+    }
+  }
+
+  return { ...comp, finance };
+}
+
+/**
+ * تجزیه گزارش ۱;۴۲۳ (نتیجه ثبت نام دانشجو در گلستان ۱.۰ علم و صنعت)
+ * خروجی شامل دروس، واحد، استاد، تمام جلسات هفتگی با مکان دقیق و تاریخ/ساعت امتحان است.
+ */
+export function parseReport423Registration(xmlDat, termHint = '') {
+  const rows = parseXmlGridRows(String(xmlDat || ''));
+  if (!rows.length) return { termId: termHint || '', courses: [], exams: [], meta: null };
+
+  const first = rows[0];
+  const termId = (first.B1 && /^\d{4}$/.test(first.B1)) ? first.B1 : (termHint || '4051');
+  const meta = {
+    studentId: first.B2 || '',
+    level: cleanReportHtml(first.B4 || ''),
+    major: cleanReportHtml(first.B6 || ''),
+    termId,
+  };
+
+  const courses = [];
+  const exams = [];
+
+  for (const row of rows) {
+    const codeGroup = cleanReportHtml(row.C1 || '');
+    const code = (codeGroup.match(/^(\d+)/) || [])[1] || '';
+    const group = (codeGroup.match(/_(\d+)/) || [])[1] || '01';
+    const name = normalizeCourseName(cleanReportHtml(row.C2 || ''));
+    if (!name) continue;
+
+    const units = toNum(cleanReportHtml(row.C3 || '')) || 0;
+    const statusRaw = cleanReportHtml(row.C5 || '');
+    const typeRaw = cleanReportHtml(row.C6 || '');
+    const professor = normalizeCourseName(cleanReportHtml(row.C7 || '')) || 'ـ';
+    const c8 = cleanReportHtml(row.C8 || '');
+
+    // استخراج تمام جلسات کلاس: «درس(ت): یک شنبه 10:30-12:00 مکان: ...»
+    const daySlots = [];
+    const days = [];
+    const slotRe = /درس\s*\([^)]*\)\s*:\s*([^،,]+?)(?=(?:[،,]\s*درس\s*\(|[،,]\s*امتحان|\s+امتحان|$))/gi;
+    let sm;
+    while ((sm = slotRe.exec(c8)) !== null) {
+      const seg = sm[1].trim();
+      const timeM = seg.match(/(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})/);
+      if (!timeM) continue;
+      const beforeTime = seg.slice(0, timeM.index).trim();
+      const day = normalizeDayName(beforeTime);
+      if (!day || day === 'ـ') continue;
+      const afterTime = seg.slice(timeM.index + timeM[0].length);
+      const hallM = afterTime.match(/مکان\s*:\s*(.+)$/);
+      const rawHall = hallM ? hallM[1].replace(/[،,]\s*$/, '').trim() : '';
+      const hall = simplifyRoomName(rawHall) || rawHall || 'ـ';
+      const time = normalizeTimeRange(`${timeM[1]}-${timeM[2]}`);
+      if (!days.includes(day)) days.push(day);
+      if (!daySlots.some((s) => s.day === day && s.time === time)) {
+        daySlots.push({ day, time, hall });
+      }
+    }
+
+    // استخراج تاریخ و ساعت امتحان: «امتحان(1405.10.28) _ ساعت : 08:30-10:30»
+    const examDateM = c8.match(/امتحان\s*\(\s*(\d{4}[./]\d{1,2}[./]\d{1,2})\s*\)/);
+    const examTimeM = c8.match(/امتحان[\s\S]*?ساعت\s*:\s*(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})/);
+    const examDateAscii = examDateM ? examDateM[1].replace(/\./g, '/') : '';
+    const examDate = examDateAscii ? faDigits(examDateAscii) : 'ـ';
+    const examTime = examTimeM ? normalizeTimeRange(`${examTimeM[1]}-${examTimeM[2]}`) : 'ـ';
+
+    const course = {
+      id: code ? `${code}_${termId}` : `${name}_${termId}`,
+      code,
+      group,
+      name,
+      units,
+      type: typeRaw || 'ثبت‌نام',
+      professor,
+      days,
+      daySlots,
+      time: daySlots[0]?.time || 'ـ',
+      hall: daySlots[0]?.hall || 'ـ',
+      examDate,
+      examTime,
+      termId,
+      isLive: true,
+      isRegistration: true,
+      onSchedule: daySlots.length > 0,
+      regStatus: normalizeRegStatus(statusRaw, { onSchedule: daySlots.length > 0 }),
+    };
+    courses.push(course);
+
+    if (examDateAscii) {
+      exams.push({
+        id: code || codeGroup || name,
+        code,
+        codeGroup,
+        name,
+        professor,
+        examDate,
+        examTime,
+        hall: 'ـ',
+        termId,
+        isLive: true,
+      });
+    }
+  }
+
+  return { termId, courses, exams, meta };
+}
+
+/** تجزیه گزارش ۱;۷۸ علم و صنعت با پارسر مشترک ماتریس برنامه هفتگی */
+export function parseIustReport78(xmlDat, termHint = '') {
+  return parseReport78Schedule({ BMt: String(xmlDat || '') }, termHint);
+}
+
+/** تجزیه گزارش ۱;۴۲۸ علم و صنعت (کارت امتحان پایان‌ترم + مبلغ کل بدهی از M) */
+export function parseIustReport428(xmlDat, termHint = '') {
+  const res = parseReport428Exams({ BMt: String(xmlDat || '') }, termHint);
+  const rows = parseXmlGridRows(String(xmlDat || ''));
+  let debtRial = null;
+  const mField = rows[0]?.M || '';
+  const dm = cleanReportHtml(mField).match(/بدهی\s*:\s*([\d,۰-۹]+)/);
+  if (dm) {
+    debtRial = toNum(dm[1]);
+  }
+  return { ...res, debtRial };
+}
+
+/**
+ * تجزیه گزارش ۱;۲۷۲ علم و صنعت (تطبیق دروس دانشجو برای فارغ‌التحصیلی)
+ * علاوه بر چارت کامل (curriculumReport)، کل دروس گذرانده با نمره و ترم را برای سابقه تحصیلی استخراج می‌کند!
+ */
+export function parseIustReport272(xmlDat) {
+  const report = parseReport272Curriculum({ BMt: String(xmlDat || '') }, '272');
+  if (!report) return { curriculumReport: null, passedCourses: [] };
+
+  const passedCourses = [];
+  const seen = new Set();
+  for (const cat of report.categories || []) {
+    for (const c of cat.courses || []) {
+      if (!c.isPassed && c.grade === null) continue;
+      const termId = c.termId || '';
+      const key = `${c.code || c.name}|${termId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      passedCourses.push({
+        id: c.code ? `${c.code}_${termId || 'past'}` : `${c.name}_${termId || 'past'}`,
+        code: c.code || '',
+        name: normalizeCourseName(c.name || ''),
+        units: c.takenUnits || c.units || 0,
+        type: c.type || cat.title || '',
+        termId,
+        grade: c.grade !== null && c.grade !== undefined ? String(c.grade) : (c.status || 'قبول'),
+        status: c.isPassed ? 'قبول' : (c.status || ''),
+        regStatus: c.isPassed ? 'passed' : 'registered',
+        isLive: true,
+        onSchedule: false,
+      });
+    }
+  }
+
+  return { curriculumReport: report, passedCourses };
 }
 
 /**

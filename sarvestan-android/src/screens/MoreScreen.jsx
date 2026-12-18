@@ -1,3 +1,4 @@
+import { FEATURES } from '../constants/features';
 import { getAppPlatformBadge } from '../utils/platformBadge';
 import { getAnimationLevel, setAnimationLevel, ANIMATION_LEVELS } from '../services/animationSettings';
 import { usePurePersianMode } from '../services/purePersian';
@@ -913,6 +914,32 @@ function MoreScreen({
       <section className="space-y-1.5">
         <h3 className="text-[12.5px] font-bold text-neutral px-1">خدمات و وضعیت آموزشی</h3>
         <div className="sarv-card overflow-visible relative z-30 divide-y divide-base-500/30">
+          {/* واحدا — مینی‌اپ ایزوله دستیار انتخاب واحد */}
+          {FEATURES.vaheda && (
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('sarvestan-open-vaheda'))}
+            className="w-full flex items-center justify-between gap-3 p-3.5 text-right hover:bg-base-500/25 active:bg-base-500/40 transition-colors cursor-pointer group"
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl grid place-items-center shrink-0 bg-primary text-primary-content font-black text-base shadow-xs mt-0.5 group-hover:scale-105 transition-transform">
+                و
+              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <p className="text-[13.5px] font-bold text-base-content truncate">واحدا</p>
+                  <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-primary-soft text-primary border border-primary-soft shrink-0 whitespace-nowrap">
+                    دستیار هوشمند انتخاب واحد
+                  </span>
+                </div>
+                <p className="text-[10.5px] text-neutral mt-0.5">
+                  چینش خودکار، پیش‌نیازها، جدول هفتگی، حالت اضطرار و اشتراک با دوستان
+                </p>
+              </div>
+            </div>
+            <ChevronLeft className="w-4 h-4 text-neutral shrink-0 mt-2" />
+          </button>
+          )}
           {/* مهستان — سامانه مودل و کلاس‌های مجازی */}
           <button
             type="button"

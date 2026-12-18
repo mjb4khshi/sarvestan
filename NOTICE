@@ -1,0 +1,35 @@
+NOTICE
+======
+
+Sarvestan (سروستان) & Mehestan (مهستان)
+Copyright (c) 2026 MohammadJavad Bakhsi Iraj (@mjb4khshi)
+
+This project is licensed under the PolyForm Noncommercial License 1.0.0
+(see the LICENSE file in the root of this repository).
+
+Attribution Requirement (ذکر نام و منبع)
+----------------------------------------
+When using, redistributing, or building upon this software for permitted
+noncommercial purposes, please clearly attribute the original project:
+
+1. In the source repository / documentation (README or Credits section),
+   linking back to the original Sarvestan / Mehestan project.
+2. Inside the product UI (e.g., About / Credits / Footer section),
+   mentioning "سروستان (Sarvestan)" / "مهستان (Mehestan)" and the author.
+
+Commercial Licensing (استفادهٔ تجاری)
+-------------------------------------
+Commercial use of this software, in whole or in part — whether direct or
+indirect — is strictly prohibited without prior written permission and a
+separate commercial license / financial contribution agreement with the
+copyright holder.
+
+For commercial licensing inquiries, contact:
+- GitHub: https://github.com/mjb4khshi
+
+Note on Previous Releases
+-------------------------
+Versions released prior to this license change remain subject to the
+license terms under which they were originally distributed (MIT). All
+subsequent versions, commits, and updates are governed exclusively by
+the PolyForm Noncommercial License 1.0.0 and this NOTICE.

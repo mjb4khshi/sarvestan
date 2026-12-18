@@ -743,7 +743,8 @@ window.addEventListener('message', (event) => {
   if (
     event.data.action === 'SARVESTAN_FORCE_SYNC_CMD' ||
     event.data.action === 'SARVESTAN_REFRESH_SCHEDULE' ||
-    event.data.action === 'SARVESTAN_REFRESH_CURRICULUM'
+    event.data.action === 'SARVESTAN_REFRESH_CURRICULUM' ||
+    event.data.action === 'SARVESTAN_FETCH_OFFERINGS_102'
   ) {
     try {
       window.postMessage({ action: event.data.action, source: 'sarvestan-overlay' }, '*');

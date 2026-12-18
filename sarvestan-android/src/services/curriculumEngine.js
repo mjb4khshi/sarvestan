@@ -335,7 +335,7 @@ export function buildCurriculumState(
   const uniId = opts.universityId || profile?.university || getSelectedUniversity() || 'kntu';
 
   const canonicalInput =
-    uniId === 'iust'
+    uniId === 'iust' && !curriculumReport
       ? adaptGolestan1ToCanonical({
           courses: userCourses,
           schedule: opts.schedule ?? snap.schedule ?? null,

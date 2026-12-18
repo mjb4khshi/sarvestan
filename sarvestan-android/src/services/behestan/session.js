@@ -219,8 +219,7 @@ export const UNIVERSITIES = [
     lmsUrl: 'https://lms.iust.ac.ir/',
     authMethod: 'direct_captcha',
     logo: getAssetUrl('iust-logo.png'),
-    systemName: 'سامانه گلستان (به‌زودی)',
-    disabled: true,
+    systemName: 'سامانه گلستان ۱ (آزمایشی)',
   },
 ];
 
@@ -229,16 +228,17 @@ const UNI_KEY = 'sarvestan_selected_university';
 export function getSelectedUniversity() {
   try {
     const manual = loadManual();
-    if (manual?.university && manual.university !== 'iust') return manual.university;
+    if (manual?.university) return manual.university;
     const stored = localStorage.getItem(UNI_KEY);
-    if (stored && stored !== 'iust') {
+    if (stored) {
       return stored;
     }
     const profile = JSON.parse(localStorage.getItem('sarvestan_live_profile') || 'null');
-    if (profile?.university && profile.university !== 'iust') return profile.university;
+    if (profile?.university) return profile.university;
     if (profile?.faculty && /امیرکبیر|پلی‌تکنیک/i.test(profile.faculty)) return 'aut';
     if (profile?.faculty && /بهشتی/i.test(profile.faculty)) return 'sbu';
     if (profile?.faculty && /تهران|دانشکدگان/i.test(profile.faculty)) return 'ut';
+    if (profile?.faculty && /علم و صنعت/i.test(profile.faculty)) return 'iust';
     return 'kntu';
   } catch {
     return 'kntu';
