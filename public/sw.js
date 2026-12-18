@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sarvestan-pwa-v4';
+const CACHE_NAME = 'sarvestan-pwa-v5';
 
 const IS_LOCALHOST =
   self.location.hostname === 'localhost' ||

@@ -672,3 +672,36 @@ html[data-theme="tehran"],
   --theme-radius-button: 0.85rem;
   --theme-radius-input: 0.85rem;
 }
+
+/* چیزکیک انار (ویژه شب یلدا) - زرشکی اصیل و بیسکوییتی گرم */
+html[datatheme="pomegranate-cheesecake"],
+html[data-theme="pomegranate-cheesecake"],
+[datatheme="pomegranate-cheesecake"],
+[data-theme="pomegranate-cheesecake"] {
+  --theme-color-primary: #8f1d2c;
+  --theme-color-secondary: #d4a373;
+  --theme-color-accent: #b33949;
+  --theme-color-success: #b07d4f;
+  --theme-color-warn: #d9a76a;
+  --theme-color-danger: #7a1624;
+  --theme-color-info: #c89666;
+  --theme-color-neutral: #856b56;
+  --theme-color-neutral-dark: #e7d4be;
+  --theme-color-neutral-darker: #f5eadb;
+  --theme-color-base: #fcf7f0;
+  --theme-color-base-500: #efe0cd;
+  --theme-color-base-900: #dbc1a3;
+  --theme-color-primary-content: #ffffff;
+  --theme-color-secondary-content: #ffffff;
+  --theme-color-accent-content: #ffffff;
+  --theme-color-success-content: #ffffff;
+  --theme-color-warn-content: #ffffff;
+  --theme-color-danger-content: #ffffff;
+  --theme-color-info-content: #ffffff;
+  --theme-color-neutral-content: #ffffff;
+  --theme-color-base-content: #36241b;
+  --theme-shadow-color: 92, 60, 40;
+  --theme-radius-card: 1.15rem;
+  --theme-radius-button: 0.85rem;
+  --theme-radius-input: 0.85rem;
+}

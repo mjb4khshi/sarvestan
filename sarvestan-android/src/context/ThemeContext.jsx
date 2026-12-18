@@ -2,6 +2,18 @@ import { createContext, useContext, useState, useEffect } from 'react';
 
 export const SARV_THEMES = [
   {
+    id: 'pomegranate-cheesecake',
+    name: 'Pomegranate Cheesecake',
+    persianName: 'چیزکیک انار',
+    icon: '🍰',
+    mode: 'light',
+    primary: '#8f1d2c',
+    base: '#fcf7f0',
+    accent: '#d4a373',
+    isLimited: true,
+    badge: 'یلدا',
+  },
+  {
     id: 'gta6-arak',
     name: 'Grand Theft Arak',
     persianName: 'دزدی بزرگ اراک',

@@ -5,6 +5,7 @@ import { extractVahedaShareTokenFromUrl } from './vaheda/engine/shareLink';
 import { fetchOfferedCourses102 } from './services/behestan/client';
 
 const VahedaApp = lazy(() => import('./vaheda/VahedaApp'));
+const YaldaFalPage = lazy(() => import('./components/YaldaFalPage'));
 import { getAnimationLevel } from './services/animationSettings';
 import { ThemeProvider } from './context/ThemeContext';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -551,6 +552,17 @@ export default function App() {
           <ThemeProvider>
             <WebConnectGate forceShow={true} />
           </ThemeProvider>
+        </ErrorBoundary>
+      );
+    }
+
+    // صفحهٔ ویژهٔ شب یلدا: فال حافظ دانشجویی با ?fal=1 یا ?yalda=1
+    if (qs.has('fal') || qs.has('yalda')) {
+      return (
+        <ErrorBoundary>
+          <Suspense fallback={null}>
+            <YaldaFalPage onBack={() => { window.location.href = window.location.pathname; }} />
+          </Suspense>
         </ErrorBoundary>
       );
     }
