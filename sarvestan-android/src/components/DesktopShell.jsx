@@ -225,7 +225,7 @@ export function DesktopWorkspaceHeader({ title, onOpenSearch, onOpenExport, onNa
   return (
     <div
       dir="rtl"
-      className="hidden lg:flex items-center justify-between gap-4 pb-4 mb-2 border-b border-base-500/25"
+      className="hidden lg:flex sticky top-0 z-30 bg-base/95 backdrop-blur-md items-center justify-between gap-4 -mx-7 px-7 -mt-5 pt-5 pb-4 mb-2 border-b border-base-500/25"
     >
       <div className="min-w-0">
         <h1 className="text-[20px] font-black text-base-content tracking-tight truncate">

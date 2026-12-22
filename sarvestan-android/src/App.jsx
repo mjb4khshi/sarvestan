@@ -391,7 +391,7 @@ function Shell() {
               onOpenExport={() => setQrExportOpen(true)}
               onNavigate={handleNavigate}
             />
-            <div className="lg:hidden">
+            <div className="lg:hidden sticky top-0 z-40">
               <TopBar
                 title={TITLES[tab] || null}
                 onBack={showBack ? () => changeTabWithDirection('home') : undefined}
