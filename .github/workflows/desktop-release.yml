@@ -64,6 +64,16 @@ jobs:
         working-directory: sarvestan-android
         run: npm ci
 
+      - name: Load release notes from RELEASE_NOTES.md
+        id: notes
+        shell: bash
+        run: |
+          {
+            echo "body<<EOF_NOTES"
+            cat RELEASE_NOTES.md
+            echo "EOF_NOTES"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Build, sign & upload Tauri desktop bundles + latest.json
         uses: tauri-apps/tauri-action@v0
         env:
@@ -74,8 +84,8 @@ jobs:
         with:
           projectPath: sarvestan-android
           tagName: v__VERSION__
-          releaseName: 'سروستان v__VERSION__'
-          releaseBody: 'نسخه‌های رومیزی سروستان (ویندوز، macOS Universal و لینوکس) همراه با به‌روزرسانی خودکار امضاشده.\n\n**نکته برای کاربران macOS:** در صورت نمایش هشدار Gatekeeper، یک‌بار دستور `xattr -cr /Applications/Sarvestan.app` را اجرا کرده یا از `System Settings → Privacy & Security → Open Anyway` برنامه را باز کنید.'
+          releaseName: 'سروستان نگارش __VERSION__'
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
