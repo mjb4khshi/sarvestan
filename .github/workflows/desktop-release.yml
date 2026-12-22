@@ -19,16 +19,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: windows-latest
-            args: '--bundles nsis'
-          - platform: macos-15-intel
-            args: '--target universal-apple-darwin --bundles dmg,app'
-          - platform: ubuntu-22.04
-            args: '--bundles appimage,deb'
+        include: ${{ fromJSON((github.event_name == 'workflow_dispatch' && inputs.only_macos) && '[{"platform":"macos-15-intel","args":"--target universal-apple-darwin --bundles dmg,app"}]' || '[{"platform":"windows-latest","args":"--bundles nsis"},{"platform":"macos-15-intel","args":"--target universal-apple-darwin --bundles dmg,app"},{"platform":"ubuntu-22.04","args":"--bundles appimage,deb"}]') }}
 
     runs-on: ${{ matrix.platform }}
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.only_macos == true && matrix.platform != 'macos-15-intel') }}
 
     steps:
       - uses: actions/checkout@v4
