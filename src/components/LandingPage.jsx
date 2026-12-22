@@ -45,10 +45,14 @@ function LinkedinIcon({ className = "w-4 h-4" }) {
   );
 }
 
-// لینک دانلود آخرین فایل APK در ریلیزهای گیت‌هاب
+// لینک دانلود مستقیم آخرین فایل‌ها در ریلیزهای گیت‌هاب
 const LATEST_APK_URL = 'https://github.com/mjb4khshi/sarvestan/releases/latest/download/sarvestan.apk';
+const LATEST_WINDOWS_URL = 'https://github.com/mjb4khshi/sarvestan/releases/latest/download/Sarvestan_2.3.0_x64-setup.exe';
+const LATEST_MAC_URL = 'https://github.com/mjb4khshi/sarvestan/releases/latest/download/Sarvestan_2.3.0_universal.dmg';
+const LATEST_LINUX_URL = 'https://github.com/mjb4khshi/sarvestan/releases/latest/download/Sarvestan_2.3.0_amd64.AppImage';
 const RELEASES_URL = 'https://github.com/mjb4khshi/sarvestan/releases/latest';
 const ALL_RELEASES_URL = 'https://github.com/mjb4khshi/sarvestan/releases';
+const RELEASES_API_URL = 'https://api.github.com/repos/mjb4khshi/sarvestan/releases/latest';
 
 // اعضای شورای هماهنگی سروستان
 const COUNCIL_MEMBERS = [
@@ -175,6 +179,39 @@ const UNIVERSITIES = [
 
 export default function LandingPage() {
   const [nasiryabDialog, setNasiryabDialog] = useState({ open: false, initialView: 'explore' });
+  const [downloadUrls, setDownloadUrls] = useState({
+    apk: LATEST_APK_URL,
+    windows: LATEST_WINDOWS_URL,
+    mac: LATEST_MAC_URL,
+    linux: LATEST_LINUX_URL,
+    linuxDeb: null,
+  });
+
+  useEffect(() => {
+    let active = true;
+    fetch(RELEASES_API_URL, { headers: { Accept: 'application/vnd.github.v3+json' } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !Array.isArray(data?.assets)) return;
+        const pick = (re) => data.assets.find((a) => a?.name && re.test(a.name))?.browser_download_url;
+        const apk = pick(/\.apk$/i);
+        const windows = pick(/setup\.exe$/i) || pick(/\.exe$/i);
+        const mac = pick(/universal.*\.dmg$/i) || pick(/\.dmg$/i);
+        const linux = pick(/\.AppImage$/i);
+        const linuxDeb = pick(/\.deb$/i);
+        setDownloadUrls((prev) => ({
+          apk: apk || prev.apk,
+          windows: windows || prev.windows,
+          mac: mac || prev.mac,
+          linux: linux || prev.linux,
+          linuxDeb: linuxDeb || prev.linuxDeb,
+        }));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const openNasiryab = (initialView = 'explore') => {
     setNasiryabDialog({ open: true, initialView });
@@ -720,9 +757,7 @@ export default function LandingPage() {
 
               <div className="space-y-2 pt-2">
                 <a
-                  href={ALL_RELEASES_URL}
-                  target="_blank"
-                  rel="noreferrer"
+                  href={downloadUrls.windows}
                   className="w-full py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition active:scale-95"
                 >
                   <Download className="w-4 h-4 text-emerald-400" />
@@ -730,22 +765,26 @@ export default function LandingPage() {
                 </a>
                 <div className="grid grid-cols-2 gap-2">
                   <a
-                    href={ALL_RELEASES_URL}
-                    target="_blank"
-                    rel="noreferrer"
+                    href={downloadUrls.mac}
                     className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95"
                   >
                     <span>macOS (.dmg)</span>
                   </a>
                   <a
-                    href={ALL_RELEASES_URL}
-                    target="_blank"
-                    rel="noreferrer"
+                    href={downloadUrls.linux}
                     className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95"
                   >
                     <span>Linux (.AppImage)</span>
                   </a>
                 </div>
+                {downloadUrls.linuxDeb && (
+                  <a
+                    href={downloadUrls.linuxDeb}
+                    className="w-full py-1.5 px-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 text-[10.5px] font-bold flex items-center justify-center gap-1 transition"
+                  >
+                    <span>دانلود پکیج لینوکس دبیان/اوبونتو (.deb)</span>
+                  </a>
+                )}
                 <a
                   href="#desktop-guide"
                   className="w-full py-2 px-4 rounded-xl text-emerald-700 hover:bg-emerald-50 text-[11.5px] font-bold flex items-center justify-center gap-1.5 transition"
