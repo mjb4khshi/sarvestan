@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build-and-release:
-    name: Build APK, Extension & Release
+    name: Build APK & Release
     runs-on: ubuntu-latest
 
     steps:
@@ -117,14 +117,8 @@ jobs:
           fi
           ls -la dist-artifacts/
 
-      - name: Build Root Web & Package Extension ZIP
-        run: |
-          npm run build
-          cd dist
-          zip -r sarvestan-extension.zip . -x "sarvestan-extension.zip" "*.apk" "*.map"
-          cd ..
-          cp dist/sarvestan-extension.zip dist-artifacts/sarvestan-extension.zip
-          ls -la dist-artifacts/
+      - name: Build Root Web
+        run: npm run build
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
@@ -157,6 +151,5 @@ jobs:
           make_latest: true
           files: |
             dist-artifacts/sarvestan.apk
-            dist-artifacts/sarvestan-extension.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

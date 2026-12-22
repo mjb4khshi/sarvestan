@@ -1,4 +1,4 @@
-name: Deploy Web and Extension to GitHub Pages
+name: Deploy Web to GitHub Pages
 
 on:
   push:
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build Web App and Extension Bundle
+    name: Build Web App
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -33,20 +33,6 @@ jobs:
 
       - name: Build Web Application
         run: npm run build
-
-      - name: Package Extension ZIP for direct download
-        run: |
-          cd dist
-          zip -r sarvestan-extension.zip . -x "sarvestan-extension.zip" "*.apk" "*.map"
-          cd ..
-
-      - name: Upload Extension Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: sarvestan-extension
-          path: dist/sarvestan-extension.zip
-          if-no-files-found: error
-
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
