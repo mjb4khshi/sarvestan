@@ -18,6 +18,11 @@ import {
 } from 'lucide-react';
 import { toFaDigits } from '../utils/faDigits';
 import { CURRENT_VERSION, FALLBACK_APK_URL } from '../services/updater';
+import { isTauriDesktop } from '../services/behestan/nativeHttp';
+import {
+  checkDesktopNativeUpdate,
+  installDesktopNativeUpdate,
+} from '../services/desktopUpdater';
 
 const SarvestanInstaller = registerPlugin('SarvestanInstaller');
 const OFFICIAL_SITE_URL = 'https://mjb4khshi.github.io/sarvestan';
@@ -34,15 +39,22 @@ export default function UpdateModal({ release, onClose }) {
 
   if (!release) return null;
 
+  const inDesktop = isTauriDesktop();
   const tagName = release.tagName || 'نسخه جدید';
   const releaseTitle = release.name || release.tagName || 'به‌روزرسانی جدید';
   const isPrerelease = Boolean(release.isPrerelease);
-  const downloadUrl = release.apkUrl || FALLBACK_APK_URL;
+  const downloadUrl = inDesktop
+    ? (release.desktopUrl || release.htmlUrl || FALLBACK_APK_URL)
+    : (release.apkUrl || FALLBACK_APK_URL);
+  const downloadSize = inDesktop ? release.desktopSize : release.apkSize;
+  const downloadName = inDesktop
+    ? (release.desktopName || 'sarvestan-setup.exe')
+    : (release.apkName || 'sarvestan.apk');
 
   // محاسبه حجم به مگابایت در صورت وجود
   let sizeText = '';
-  if (release.apkSize && release.apkSize > 0) {
-    const mb = (release.apkSize / (1024 * 1024)).toFixed(1);
+  if (downloadSize && downloadSize > 0) {
+    const mb = (downloadSize / (1024 * 1024)).toFixed(1);
     sizeText = `${toFaDigits(mb)} مگابایت`;
   }
 
@@ -99,12 +111,43 @@ export default function UpdateModal({ release, onClose }) {
         }
         setIsDownloading(false);
       }
+    } else if (inDesktop) {
+      // در نسخه رومیزی (ویندوز، مک و لینوکس): آپدیتر بومی امضاشده Tauri v2 با فالبک به دانلود مستقیم
+      setIsDownloading(true);
+      setDownloadProgress({ percent: 0, total: 0, current: 0 });
+      try {
+        const res = await checkDesktopNativeUpdate();
+        if (res?.available && res.update) {
+          await installDesktopNativeUpdate(res.update, (p) => {
+            setDownloadProgress({
+              percent: p.percent || 0,
+              total: p.total || 0,
+              current: p.downloaded || 0,
+            });
+            if (p.stage === 'finished') {
+              setDownloadCompleted(true);
+            }
+          });
+          return;
+        }
+        // فالبک اگر فایل امضاشده latest.json روی این ریلیز نبود
+        setDownloadError('آپدیت خودکار امضاشده برای این نسخه یافت نشد؛ در حال دانلود نصاب...');
+        window.open(downloadUrl, '_blank');
+      } catch (err) {
+        console.error('[DesktopUpdater] Error:', err);
+        setDownloadError(err?.message || 'خطا در به‌روزرسانی خودکار. در حال باز کردن لینک دانلود...');
+        setTimeout(() => {
+          window.open(downloadUrl, '_blank');
+        }, 1200);
+      } finally {
+        setIsDownloading(false);
+      }
     } else {
-      // در مرورگر وب، تریگر دانلود مستقیم
+      // در مرورگر وب، تریگر دانلود مستقیم فایل
       try {
         const a = document.createElement('a');
         a.href = downloadUrl;
-        a.download = release.apkName || 'sarvestan.apk';
+        a.download = downloadName;
         a.target = '_blank';
         a.rel = 'noopener noreferrer';
         document.body.appendChild(a);
@@ -313,7 +356,7 @@ export default function UpdateModal({ release, onClose }) {
               <div className="flex items-center justify-between text-[12px]">
                 <div className="flex items-center gap-2 text-primary font-bold">
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>در حال دانلود مستقیم فایل APK...</span>
+                  <span>{inDesktop ? 'در حال دریافت و نصب آپدیت...' : 'در حال دانلود مستقیم فایل APK...'}</span>
                 </div>
                 <span className="font-bold text-primary font-mono text-[13px]">
                   {toFaDigits(downloadProgress?.percent || 0)}٪
@@ -336,7 +379,9 @@ export default function UpdateModal({ release, onClose }) {
                     ? `${toFaDigits((downloadProgress.current / (1024 * 1024)).toFixed(1))} از ${toFaDigits((downloadProgress.total / (1024 * 1024)).toFixed(1))} مگابایت`
                     : 'در حال دریافت اطلاعات فایل...'}
                 </span>
-                <span className="text-primary/90 font-medium">پنجره نصب بلافاصله باز می‌شود</span>
+                <span className="text-primary/90 font-medium">
+                  {inDesktop ? 'برنامه پس از نصب خودکار راه‌اندازی مجدد می‌شود' : 'پنجره نصب بلافاصله باز می‌شود'}
+                </span>
               </div>
             </motion.div>
           )}
@@ -352,7 +397,9 @@ export default function UpdateModal({ release, onClose }) {
               <div>
                 <p className="font-bold">دانلود کامل شد</p>
                 <p className="text-[10.5px] opacity-90 mt-0.5">
-                  پنجره نصب اندروید باز شد؛ در صورت نیاز گزینه «نصب / به‌روزرسانی» را تأیید کنید.
+                  {inDesktop
+                    ? 'به‌روزرسانی تأیید و نصب شد؛ برنامه در حال راه‌اندازی مجدد است.'
+                    : 'پنجره نصب اندروید باز شد؛ در صورت نیاز گزینه «نصب / به‌روزرسانی» را تأیید کنید.'}
                 </p>
               </div>
             </motion.div>

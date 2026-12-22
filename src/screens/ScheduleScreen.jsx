@@ -42,7 +42,7 @@ import {
   copyCanvasToClipboard,
 } from '../services/shareImages';
 import { isNativeAlarms, hasClassAlarmPlugin, exportExamToCalendar, syncCurrentDndState } from '../services/classAlarms';
-import { getScheduleMatrix, getExamsView, parseClassTime, getToneForCourse } from '../data/viewModel';
+import { getScheduleMatrix, getExamsView, parseClassTime, getToneForCourse, getLunchBreakLabel } from '../data/viewModel';
 import { toFaDigits } from '../utils/faDigits';
 import { formatRoomTag } from '../utils/roomUtils';
 import { useBatMode } from '../services/batMode';
@@ -1275,7 +1275,7 @@ function ScheduleScreen({ initialView = 'cards', onViewChange }) {
               </div>
 
               <div className="sarv-card p-3 flex items-center justify-between text-[11px] text-neutral">
-                <span>ساعت نماز و ناهار: {toFaDigits('۱۲:۳۰')} تا {toFaDigits('۱۳:۳۰')}</span>
+                <span>ساعت نماز و ناهار: {toFaDigits(getLunchBreakLabel().start)} تا {toFaDigits(getLunchBreakLabel().end)}</span>
                 <span className="text-primary font-bold">{getUniversityName(getSelectedUniversity())}</span>
               </div>
             </>

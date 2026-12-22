@@ -10,20 +10,23 @@ import {
   Smartphone,
   HelpCircle,
   X,
-  Puzzle,
+  Monitor,
   Share,
   ChevronLeft,
+  Sparkles,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useSarvestanData } from '../hooks/useSarvestanData';
 import { applyBundleToStorage } from '../services/dataTransfer';
 import WebQrScannerModal from './WebQrScannerModal';
+import FreeProfileWizardModal from './FreeProfileWizardModal';
 
 export default function WebConnectGate({ onDataLoaded, forceShow = false }) {
   const { live, profile } = useSarvestanData();
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
-  const [guideTab, setGuideTab] = useState('extension'); // 'extension' | 'android'
+  const [showFreeWizard, setShowFreeWizard] = useState(false);
+  const [guideTab, setGuideTab] = useState('desktop'); // 'desktop' | 'android'
   const [isUploading, setIsUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
   const [canInstallPwa, setCanInstallPwa] = useState(Boolean(typeof window !== 'undefined' && window.__pwaInstallPrompt));
@@ -172,7 +175,7 @@ export default function WebConnectGate({ onDataLoaded, forceShow = false }) {
               </div>
               <div className="text-right">
                 <div className="font-bold">اسکن QR متحرک</div>
-                <div className="text-[11px] opacity-90 font-medium">از روی افزونه یا گوشی اندروید</div>
+                <div className="text-[11px] opacity-90 font-medium">از روی نسخه ویندوز یا گوشی اندروید</div>
               </div>
             </div>
             <span className="text-xs px-2.5 py-1 rounded-full bg-base-content/15 font-mono font-bold">
@@ -205,6 +208,26 @@ export default function WebConnectGate({ onDataLoaded, forceShow = false }) {
             </div>
             <span className="text-xs text-neutral font-mono font-bold px-2 py-0.5 rounded bg-base-500/20">
               .json
+            </span>
+          </button>
+
+          {/* Action 3: Free / Manual Offline Profile */}
+          <button
+            type="button"
+            onClick={() => setShowFreeWizard(true)}
+            className="w-full p-4 rounded-2xl bg-base-500/15 hover:bg-primary-soft/50 border border-base-500/30 hover:border-primary/40 text-base-content font-bold text-sm flex items-center justify-between transition-all cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-primary-soft text-primary flex items-center justify-center shrink-0">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div className="text-right">
+                <div>پروفایل آزاد (ورود دستی)</div>
+                <div className="text-[11px] text-neutral font-medium">نیاز به ورود اطلاعات به‌صورت دستی (بدون اتصال به دانشگاه)</div>
+              </div>
+            </div>
+            <span className="text-[10.5px] text-primary font-bold px-2 py-0.5 rounded-lg bg-primary-soft shrink-0">
+              آفلاین
             </span>
           </button>
 
@@ -288,7 +311,7 @@ export default function WebConnectGate({ onDataLoaded, forceShow = false }) {
                     <span>چرا اینجا نام کاربری و رمز عبور نمی‌گیرد؟</span>
                   </div>
                   <p className="text-[11.5px] text-neutral leading-relaxed">
-                    سروستان هیچ سرور واسطه‌ای ندارد و مرورگرها اجازه اتصال مستقیم وب‌سایت به سامانه دانشگاه را نمی‌دهند. به همین دلیل اطلاعاتت را یک‌بار از طریق <strong>افزونه مرورگر</strong> یا <strong>اپ اندروید</strong> می‌گیری و با QR یا فایل JSON به اینجا منتقل می‌کنی.
+                    سروستان هیچ سرور واسطه‌ای ندارد و مرورگرها اجازه اتصال مستقیم وب‌سایت به سامانه دانشگاه را نمی‌دهند. به همین دلیل اطلاعاتت را یک‌بار از طریق <strong>اپلیکیشن ویندوز (رومیزی)</strong> یا <strong>اپ اندروید</strong> می‌گیری و با QR یا فایل JSON به اینجا منتقل می‌کنی. اگر هم دانشگاهت هنوز پشتیبانی نمی‌شود، می‌توانی با <strong>پروفایل آزاد</strong> داده‌هایت را به‌صورت دستی و آفلاین وارد کنی.
                   </p>
                 </div>
 
@@ -296,15 +319,15 @@ export default function WebConnectGate({ onDataLoaded, forceShow = false }) {
                 <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-base-500/15 border border-base-500/25">
                   <button
                     type="button"
-                    onClick={() => setGuideTab('extension')}
+                    onClick={() => setGuideTab('desktop')}
                     className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                      guideTab === 'extension'
+                      guideTab === 'desktop'
                         ? 'bg-emerald-600 text-white shadow-sm'
                         : 'text-neutral hover:text-base-content'
                     }`}
                   >
-                    <Puzzle className="w-3.5 h-3.5" />
-                    <span>از افزونه مرورگر</span>
+                    <Monitor className="w-3.5 h-3.5" />
+                    <span>از اپ ویندوز</span>
                   </button>
                   <button
                     type="button"
@@ -321,18 +344,18 @@ export default function WebConnectGate({ onDataLoaded, forceShow = false }) {
                 </div>
 
                 {/* قدم‌های شماره‌دار */}
-                {guideTab === 'extension' ? (
+                {guideTab === 'desktop' ? (
                   <ol className="space-y-2.5 text-xs">
                     {[
                       {
                         step: '۱',
-                        title: 'نصب افزونه روی کامپیوتر',
-                        desc: 'افزونه سروستان را روی مرورگر کروم یا اج نصب کن و یک‌بار وارد سامانه دانشگاهت (بهستان یا گلستان) شو تا اطلاعاتت خودکار خوانده شود.',
+                        title: 'نصب اپلیکیشن ویندوز سروستان',
+                        desc: 'نسخه ویندوز سروستان را از صفحه ریلیزها نصب کن و یک‌بار وارد سامانه دانشگاهت (بهستان یا گلستان) شو تا برنامه و کارنامه‌ات خودکار همگام شوند.',
                       },
                       {
                         step: '۲',
-                        title: 'ساخت QR یا خروجی فایل',
-                        desc: 'در داشبورد افزونه به بخش «بیشتر ← انتقال به وب / آیفون» برو تا کد QR متحرک نمایش داده شود (یا دکمه دانلود فایل JSON را بزن).',
+                        title: 'ساخت QR یا خروجی فایل JSON',
+                        desc: 'در اپلیکیشن ویندوز به تب «بیشتر ← انتقال داده (QR / JSON)» برو تا کد QR متحرک نمایش داده شود یا فایل پشتیبان .json را ذخیره کنی.',
                       },
                       {
                         step: '۳',
@@ -389,6 +412,28 @@ export default function WebConnectGate({ onDataLoaded, forceShow = false }) {
                   </ol>
                 )}
 
+                {/* توضیح حالت پروفایل آزاد (آفلاین) */}
+                <div className="p-3.5 rounded-2xl bg-primary-soft/50 border border-primary/25 text-xs space-y-2">
+                  <div className="flex items-center gap-1.5 font-black text-primary">
+                    <Sparkles className="w-4 h-4 shrink-0" />
+                    <span>پروفایل آزاد (ورود دستی و کاملاً آفلاین)</span>
+                  </div>
+                  <p className="text-[11.5px] text-neutral leading-relaxed">
+                    اگر دانشگاهت هنوز در لیست اتصال خودکار نیست یا نمی‌خواهی به سامانه وصل شوی، با «پروفایل آزاد» می‌توانی مشخصات دانشجویی، نام دانشگاه، برنامه هفتگی و حتی ترم‌ها و نمرات کارنامه را به‌صورت دستی وارد کنی و هر زمان خواستی بعداً به دانشگاه متصل شوی.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsGuideOpen(false);
+                      setShowFreeWizard(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary text-white text-[11px] font-bold hover:opacity-90 transition-opacity cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>ساخت پروفایل آزاد</span>
+                  </button>
+                </div>
+
                 {/* نکته نصب روی آیفون */}
                 <div className="p-3 rounded-2xl bg-base-500/10 border border-base-500/25 flex items-start gap-2.5 text-[11px] text-neutral leading-relaxed">
                   <Share className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
@@ -437,6 +482,21 @@ export default function WebConnectGate({ onDataLoaded, forceShow = false }) {
           if (onDataLoaded) onDataLoaded(bundle);
         }}
       />
+
+      {/* Free Profile Wizard Modal */}
+      {showFreeWizard && (
+        <FreeProfileWizardModal
+          mode="create"
+          onClose={() => setShowFreeWizard(false)}
+          onComplete={() => {
+            setShowFreeWizard(false);
+            try {
+              confetti({ particleCount: 70, spread: 60, origin: { y: 0.6 } });
+            } catch {}
+            if (onDataLoaded) onDataLoaded({ manual: true });
+          }}
+        />
+      )}
     </div>,
     document.body,
   );

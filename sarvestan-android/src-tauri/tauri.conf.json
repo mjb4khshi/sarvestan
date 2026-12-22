@@ -1,0 +1,59 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Sarvestan",
+  "version": "2.3.0",
+  "identifier": "ir.sarvestan.desktop",
+  "build": {
+    "beforeDevCommand": "",
+    "devUrl": "http://localhost:5174",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "سروستان — داشبورد هوشمند دانشجویی",
+        "width": 1240,
+        "height": 820,
+        "minWidth": 460,
+        "minHeight": 620,
+        "center": true,
+        "decorations": false,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "createUpdaterArtifacts": true,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "languages": ["Farsi", "English"],
+        "displayLanguageSelector": false,
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "icons/nsis-header.bmp",
+        "sidebarImage": "icons/nsis-sidebar.bmp"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEREODhBRjhDNTIyMTEyNjkKUldScEVpRlNqSytJM2NQNzZCZmkzeW5GSFBsUWZkSlg1eWhpN3R4WXhPUWh0czgyVDRRZ2c2aHgK",
+      "endpoints": [
+        "https://github.com/mjb4khshi/sarvestan/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}

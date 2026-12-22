@@ -9,28 +9,36 @@ export default function LiquidGlassInner({
   style,
   children,
 }) {
-  const { currentTheme } = useTheme();
-  const isLightTheme = /light|tehran/i.test(currentTheme || '');
+  const { currentTheme, isDark } = useTheme();
+  const isLightTheme = !isDark;
   const isSharpTheme = /sharp/i.test(currentTheme || '');
 
   return (
-    <Glass
-      variant="clear"
-      interactive={interactive}
-      {...(tint ? { tint } : {})}
-      className={`${isSharpTheme ? '!rounded-none' : ''} ${className}`}
-      style={{
-        '--lg-blur': '4px',
-        '--lg-glass-clear': isLightTheme ? 'rgba(255, 255, 255, 0.28)' : 'rgba(20, 20, 28, 0.16)',
-        '--lg-glass-clear-active': isLightTheme ? 'rgba(255, 255, 255, 0.42)' : 'rgba(32, 32, 44, 0.28)',
-        '--lg-edge': 'transparent',
-        '--lg-rim-shine': '0',
-        '--lg-lens-shine': isLightTheme ? '-1.8' : '1.45',
-        '--lg-corner-shape': isSharpTheme ? 'square' : 'round',
-        ...style,
-      }}
-    >
-      {children}
-    </Glass>
+    <div data-theme={isDark ? 'dark' : 'light'} className="contents">
+      <Glass
+        variant="clear"
+        interactive={interactive}
+        {...(tint ? { tint } : {})}
+        className={`${isSharpTheme ? '!rounded-none' : ''} ${className}`}
+        style={{
+          '--lg-blur': isLightTheme ? '3px' : '2.5px',
+          '--lg-glass-clear': isLightTheme
+            ? 'rgba(255, 255, 255, 0.34)'
+            : 'rgba(24, 24, 34, 0.28)',
+          '--lg-glass-clear-active': isLightTheme
+            ? 'rgba(255, 255, 255, 0.48)'
+            : 'rgba(40, 40, 56, 0.42)',
+          '--lg-edge': isLightTheme
+            ? 'rgba(255, 255, 255, 0.58)'
+            : 'rgba(255, 255, 255, 0.18)',
+          '--lg-rim-shine': isLightTheme ? '0.42' : '0.28',
+          '--lg-lens-shine': isLightTheme ? '-1.65' : '1.35',
+          '--lg-corner-shape': isSharpTheme ? 'square' : 'round',
+          ...style,
+        }}
+      >
+        {children}
+      </Glass>
+    </div>
   );
 }

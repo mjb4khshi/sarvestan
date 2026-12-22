@@ -8,7 +8,11 @@
 import { getCurrentTermSchedule, hasLiveData } from './behestan/store';
 import { detectCurrentTermId } from './behestan/parsers';
 import { parseClassTime, getScheduleMatrix, jalaliToDate } from '../data/viewModel';
-import { getUserBirthday, getNextGregorianForJalali } from '../data/iranCalendarEvents';
+import {
+  getUserBirthday,
+  getNextGregorianForJalali,
+  getNextGregorianForJalaliTehran,
+} from '../data/iranCalendarEvents';
 import {
   supportsExtensionReminders,
   ensureNotificationPermission,
@@ -1416,6 +1420,8 @@ export async function stopNativeLiveTimer() {
 
 export const UT_DINING_URL = 'https://dining.ut.ac.ir/fa';
 
+export const SHAHED_DINING_URL = 'https://food.shahed.ac.ir/';
+
 export const DINING_WEEKDAY_OPTIONS = [
   { day: 6, label: 'شنبه', short: 'ش' },
   { day: 0, label: 'یکشنبه', short: 'ی' },
@@ -1428,36 +1434,54 @@ export const DINING_WEEKDAY_OPTIONS = [
 
 export function getDiningPortalInfo(customUrl = null) {
   let isUT = false;
+  let isShahed = false;
   if (customUrl) {
     isUT = customUrl.includes('dining.ut.ac.ir');
+    isShahed = customUrl.includes('food.shahed.ac.ir');
   } else {
     try {
       const rawSettings = localStorage.getItem(SAMAD_SETTINGS_KEY);
       if (rawSettings) {
         const s = JSON.parse(rawSettings);
-        if (s?.url) isUT = s.url.includes('dining.ut.ac.ir');
+        if (s?.url) {
+          isUT = s.url.includes('dining.ut.ac.ir');
+          isShahed = s.url.includes('food.shahed.ac.ir');
+        }
       }
-      if (!isUT) {
+      if (!isUT && !isShahed) {
         const rawProfile = localStorage.getItem('sarvestan_live_profile');
         if (rawProfile) {
           const parsed = JSON.parse(rawProfile);
           if (parsed?.university === 'ut' || /تهران/i.test(parsed?.faculty || '')) isUT = true;
+          if (parsed?.university === 'shahed' || /شاهد/i.test(parsed?.faculty || '')) isShahed = true;
         }
         const currentUni = localStorage.getItem('sarvestan_selected_university');
         if (currentUni === 'ut') isUT = true;
+        if (currentUni === 'shahed') isShahed = true;
       }
     } catch {}
   }
 
   return {
     isUT,
-    defaultUrl: isUT ? UT_DINING_URL : SAMAD_URL,
-    name: isUT ? 'سامانه تغذیه دانشگاه تهران (dining.ut.ac.ir)' : 'سامانه سماد (تغذیه)',
-    shortName: isUT ? 'تغذیه تهران' : 'سماد',
-    title: isUT ? 'یادآوری رزرو غذای دانشگاه تهران' : 'یادآوری رزرو غذای سلف',
-    body: isUT
-      ? 'فرصت رزرو غذای هفته آینده سلف و خوابگاه رو به اتمامه! برای ورود به سامانه تغذیه کلیک کنید.'
-      : 'فرصت رزرو غذای هفته آینده سلف رو به اتمامه! برای ورود به سامانه سماد کلیک کنید.',
+    isShahed,
+    defaultUrl: isShahed ? SHAHED_DINING_URL : isUT ? UT_DINING_URL : SAMAD_URL,
+    name: isShahed
+      ? 'سامانه تغذیه دانشگاه شاهد (food.shahed.ac.ir)'
+      : isUT
+        ? 'سامانه تغذیه دانشگاه تهران (dining.ut.ac.ir)'
+        : 'سامانه سماد (تغذیه)',
+    shortName: isShahed ? 'تغذیه شاهد' : isUT ? 'تغذیه تهران' : 'سماد',
+    title: isShahed
+      ? 'یادآوری رزرو غذای دانشگاه شاهد'
+      : isUT
+        ? 'یادآوری رزرو غذای دانشگاه تهران'
+        : 'یادآوری رزرو غذای سلف',
+    body: isShahed
+      ? 'فرصت رزرو غذای هفته آینده سلف رو به اتمامه! برای ورود به سامانه تغذیه دانشگاه شاهد کلیک کنید.'
+      : isUT
+        ? 'فرصت رزرو غذای هفته آینده سلف و خوابگاه رو به اتمامه! برای ورود به سامانه تغذیه کلیک کنید.'
+        : 'فرصت رزرو غذای هفته آینده سلف رو به اتمامه! برای ورود به سامانه سماد کلیک کنید.',
   };
 }
 
@@ -1554,6 +1578,18 @@ export async function scheduleSpecialDayReminders() {
         title: 'روز دانشجو مبارک!',
         body: '۱۶ آذر، روز دانشجو گرامی باد. موفق و پیروز باشی!',
         url: null,
+        kind: 'celebration',
+      });
+    }
+
+    const yaldaDate = getNextGregorianForJalaliTehran(9, 30, 21, 0);
+    if (yaldaDate) {
+      items.push({
+        id: 48003,
+        triggerAtMs: yaldaDate.getTime(),
+        title: 'شب یلدا مبارک!',
+        body: 'بلندترین شب سال رو با یه فال حافظ دانشجویی جشن بگیر!',
+        url: 'https://sarvestanapp.ir/fal/',
         kind: 'celebration',
       });
     }

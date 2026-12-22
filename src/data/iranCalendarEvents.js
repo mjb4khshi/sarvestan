@@ -169,3 +169,41 @@ export function getNextGregorianForJalali(month, day, hour = 9, minute = 0) {
   }
   return null;
 }
+
+const TEHRAN_OFFSET_MS = 210 * 60_000; // UTC+03:30
+
+function getTehranJalaliParts(utcMs) {
+  try {
+    const fmt = new Intl.DateTimeFormat('en-US-u-ca-persian', {
+      timeZone: 'Asia/Tehran',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+    });
+    const parts = fmt.formatToParts(new Date(utcMs));
+    const y = Number(parts.find((p) => p.type === 'year')?.value);
+    const m = Number(parts.find((p) => p.type === 'month')?.value);
+    const d = Number(parts.find((p) => p.type === 'day')?.value);
+    if (y && m && d) return { year: y, month: m, day: d };
+  } catch {}
+  return getPersianParts(new Date(utcMs + TEHRAN_OFFSET_MS));
+}
+
+export function getNextGregorianForJalaliTehran(month, day, hour = 9, minute = 0) {
+  const nowMs = Date.now();
+  const tehranNow = new Date(nowMs + TEHRAN_OFFSET_MS);
+  const baseUtcMidnight = Date.UTC(
+    tehranNow.getUTCFullYear(),
+    tehranNow.getUTCMonth(),
+    tehranNow.getUTCDate()
+  );
+  for (let offset = 0; offset <= 370; offset++) {
+    const triggerMs = baseUtcMidnight + offset * 86_400_000 + (hour * 60 + minute) * 60_000 - TEHRAN_OFFSET_MS;
+    if (triggerMs <= nowMs + 5000) continue;
+    const p = getTehranJalaliParts(triggerMs);
+    if (p.month === Number(month) && p.day === Number(day)) {
+      return new Date(triggerMs);
+    }
+  }
+  return null;
+}

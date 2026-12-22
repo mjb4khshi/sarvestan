@@ -61,6 +61,7 @@ public class SsoWebViewPlugin extends Plugin {
         currentUniId = call.getString("uniId", "kntu");
         boolean isUt = "ut".equalsIgnoreCase(currentUniId);
         boolean isAut = "aut".equalsIgnoreCase(currentUniId);
+        boolean isIut = "iut".equalsIgnoreCase(currentUniId);
         String ssoUrl;
         if (isUt) {
             String state = "st" + System.currentTimeMillis();
@@ -70,6 +71,8 @@ public class SsoWebViewPlugin extends Plugin {
                 "&response_type=code&scope=openid&state=" + state;
         } else if (isAut) {
             ssoUrl = "https://accounts.aut.ac.ir/cas/login?service=https%3A%2F%2Fportal.aut.ac.ir%2Findex.html%3Fsso%3D101";
+        } else if (isIut) {
+            ssoUrl = "https://webauth.iut.ac.ir/cas/login?service=https%3A%2F%2Fbehestan.iut.ac.ir%2Findex.html%3Fsso%3D102";
         } else {
             ssoUrl = SSO_AUTH;
         }

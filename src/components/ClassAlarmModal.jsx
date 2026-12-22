@@ -51,6 +51,7 @@ import {
   setDndDuringClass,
   SAMAD_URL,
   UT_DINING_URL,
+  SHAHED_DINING_URL,
   getDiningPortalInfo,
   DINING_WEEKDAY_OPTIONS,
 } from '../services/classAlarms';
@@ -240,7 +241,7 @@ export default function ClassAlarmModal({ isOpen, onClose }) {
   };
 
   const handleTogglePortal = async (portalKey) => {
-    const nextUrl = portalKey === 'ut' ? UT_DINING_URL : SAMAD_URL;
+    const nextUrl = portalKey === 'ut' ? UT_DINING_URL : portalKey === 'shahed' ? SHAHED_DINING_URL : SAMAD_URL;
     setSamadUrl(nextUrl);
     const newPortal = getDiningPortalInfo(nextUrl);
     setPortalInfo(newPortal);
@@ -257,6 +258,13 @@ export default function ClassAlarmModal({ isOpen, onClose }) {
       url: nextUrl,
     });
 
+    const portalLabel =
+      portalKey === 'ut'
+        ? 'دانشگاه تهران (dining.ut)'
+        : portalKey === 'shahed'
+          ? 'دانشگاه شاهد (food.shahed)'
+          : 'سماد (samad.app)';
+
     if (samadEnabled) {
       await updateSamadReminder({
         enabled: true,
@@ -265,9 +273,9 @@ export default function ClassAlarmModal({ isOpen, onClose }) {
         dayOfWeek: samadDayOfWeek,
         url: nextUrl,
       });
-      showMsg(`سامانه تغذیه به ${portalKey === 'ut' ? 'دانشگاه تهران (dining.ut)' : 'سماد (samad.app)'} تغییر یافت.`, 'success');
+      showMsg(`سامانه تغذیه به ${portalLabel} تغییر یافت.`, 'success');
     } else {
-      showMsg(`سامانه تغذیه به ${portalKey === 'ut' ? 'دانشگاه تهران (dining.ut)' : 'سماد (samad.app)'} تنظیم شد.`, 'info');
+      showMsg(`سامانه تغذیه به ${portalLabel} تنظیم شد.`, 'info');
     }
   };
 
@@ -766,7 +774,7 @@ export default function ClassAlarmModal({ isOpen, onClose }) {
                   <div className="flex items-center gap-2">
                     <UtensilsCrossed className="w-4 h-4 text-primary" />
                     <span className="text-[13px] font-bold text-base-content">
-                      {samadUrl.includes('dining.ut.ac.ir') ? 'یادآور رزرو غذای دانشگاه تهران' : 'یادآور رزرو غذای سلف (سماد)'}
+                      {samadUrl.includes('food.shahed.ac.ir') ? 'یادآور رزرو غذای دانشگاه شاهد' : samadUrl.includes('dining.ut.ac.ir') ? 'یادآور رزرو غذای دانشگاه تهران' : 'یادآور رزرو غذای سلف (سماد)'}
                     </span>
                   </div>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary-soft text-primary border border-primary/30">
@@ -783,31 +791,42 @@ export default function ClassAlarmModal({ isOpen, onClose }) {
                   <div className="flex items-center justify-between">
                     <span className="text-[12px] font-bold text-base-content">سامانه تغذیه هدف:</span>
                     <span className="text-[11px] text-primary font-bold">
-                      {samadUrl.includes('dining.ut.ac.ir') ? 'دانشگاه تهران' : 'سامانه سماد'}
+                      {samadUrl.includes('food.shahed.ac.ir') ? 'دانشگاه شاهد' : samadUrl.includes('dining.ut.ac.ir') ? 'دانشگاه تهران' : 'سامانه سماد'}
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
                       onClick={() => handleTogglePortal('ut')}
-                      className={`py-2 px-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                      className={`py-2 px-1.5 rounded-xl text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1 ${
                         samadUrl.includes('dining.ut.ac.ir')
                           ? 'bg-primary text-primary-content font-black shadow-xs'
                           : 'bg-base-500/15 text-neutral hover:text-base-content hover:bg-base-500/25'
                       }`}
                     >
-                      <span>دانشگاه تهران (dining.ut)</span>
+                      <span>دانشگاه تهران</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleTogglePortal('samad')}
-                      className={`py-2 px-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
-                        !samadUrl.includes('dining.ut.ac.ir')
+                      onClick={() => handleTogglePortal('shahed')}
+                      className={`py-2 px-1.5 rounded-xl text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1 ${
+                        samadUrl.includes('food.shahed.ac.ir')
                           ? 'bg-primary text-primary-content font-black shadow-xs'
                           : 'bg-base-500/15 text-neutral hover:text-base-content hover:bg-base-500/25'
                       }`}
                     >
-                      <span>سامانه سماد (samad.app)</span>
+                      <span>دانشگاه شاهد</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleTogglePortal('samad')}
+                      className={`py-2 px-1.5 rounded-xl text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1 ${
+                        !samadUrl.includes('dining.ut.ac.ir') && !samadUrl.includes('food.shahed.ac.ir')
+                          ? 'bg-primary text-primary-content font-black shadow-xs'
+                          : 'bg-base-500/15 text-neutral hover:text-base-content hover:bg-base-500/25'
+                      }`}
+                    >
+                      <span>سامانه سماد</span>
                     </button>
                   </div>
                 </div>
@@ -903,7 +922,7 @@ export default function ClassAlarmModal({ isOpen, onClose }) {
                     {/* پیش‌نمایش نوتیفیکیشن */}
                     <div className="p-2.5 rounded-xl bg-base border border-base-500/25 space-y-1">
                       <div className="flex items-center gap-1.5 text-[11px] font-bold text-primary">
-                        <span>{samadUrl.includes('dining.ut.ac.ir') ? 'یادآوری رزرو غذای دانشگاه تهران' : 'یادآوری رزرو غذای سلف'}</span>
+                        <span>{samadUrl.includes('food.shahed.ac.ir') ? 'یادآوری رزرو غذای دانشگاه شاهد' : samadUrl.includes('dining.ut.ac.ir') ? 'یادآوری رزرو غذای دانشگاه تهران' : 'یادآوری رزرو غذای سلف'}</span>
                       </div>
                       <p className="text-[11px] text-neutral leading-relaxed">
                         فرصت رزرو غذای هفته آینده سلف رو به اتمامه! برای ورود به سامانه تغذیه کلیک کنید.
@@ -933,7 +952,7 @@ export default function ClassAlarmModal({ isOpen, onClose }) {
                         className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-primary-soft hover:bg-primary/25 text-primary border border-primary/30 text-[11.5px] font-bold transition active:scale-95"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
-                        ورود به {samadUrl.includes('dining.ut.ac.ir') ? 'تغذیه دانشگاه تهران' : 'سامانه سماد'}
+                        ورود به {samadUrl.includes('food.shahed.ac.ir') ? 'تغذیه دانشگاه شاهد' : samadUrl.includes('dining.ut.ac.ir') ? 'تغذیه دانشگاه تهران' : 'سامانه سماد'}
                       </a>
                     </div>
                   </motion.div>

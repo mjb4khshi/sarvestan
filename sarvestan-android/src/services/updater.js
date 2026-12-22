@@ -3,9 +3,9 @@
  * Repository: mjb4khshi/sarvestan
  */
 
-export const CURRENT_VERSION = '2.2';
-export const VERSION_CODENAME = 'فردوسی';
-export const VERSION_DISPLAY_NAME = '۲.۲ فردوسی';
+export const CURRENT_VERSION = '2.3';
+export const VERSION_CODENAME = 'اصفهان';
+export const VERSION_DISPLAY_NAME = '۲.۳ اصفهان';
 export const GITHUB_REPO = 'mjb4khshi/sarvestan';
 export const GITHUB_RELEASES_API = `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=10`;
 export const GITHUB_RELEASES_PAGE = `https://github.com/${GITHUB_REPO}/releases`;
@@ -89,6 +89,50 @@ export function isPrereleaseRelease(release) {
 }
 
 /**
+ * پیدا کردن لینک دانلود مستقیم نصاب ویندوز (.exe / .msi) برای نسخه رومیزی Tauri
+ */
+export function getDesktopInstallerUrl(release) {
+  if (!release) {
+    return { url: GITHUB_RELEASES_PAGE, size: null, name: 'sarvestan-setup.exe' };
+  }
+
+  if (Array.isArray(release.assets) && release.assets.length > 0) {
+    const ua = typeof navigator !== 'undefined' ? `${navigator.userAgentData?.platform || ''} ${navigator.platform || ''} ${navigator.userAgent || ''}` : '';
+    const isMac = /mac|darwin/i.test(ua);
+    const isLinux = /linux/i.test(ua) && !/android/i.test(ua);
+
+    let asset = null;
+    if (isMac) {
+      asset =
+        release.assets.find((a) => a.name && /universal.*\.dmg$/i.test(a.name)) ||
+        release.assets.find((a) => a.name && a.name.toLowerCase().endsWith('.dmg'));
+    } else if (isLinux) {
+      asset =
+        release.assets.find((a) => a.name && a.name.toLowerCase().endsWith('.appimage')) ||
+        release.assets.find((a) => a.name && a.name.toLowerCase().endsWith('.deb'));
+    } else {
+      asset =
+        release.assets.find((a) => a.name && /setup.*\.exe$/i.test(a.name)) ||
+        release.assets.find((a) => a.name && a.name.toLowerCase().endsWith('.exe')) ||
+        release.assets.find((a) => a.name && a.name.toLowerCase().endsWith('.msi'));
+    }
+    if (asset && asset.browser_download_url) {
+      return {
+        url: asset.browser_download_url,
+        size: asset.size || null,
+        name: asset.name || 'sarvestan-desktop',
+      };
+    }
+  }
+
+  return {
+    url: release.html_url || GITHUB_RELEASES_PAGE,
+    size: null,
+    name: 'sarvestan-setup.exe',
+  };
+}
+
+/**
  * پیدا کردن لینک دانلود مستقیم APK از دارایی‌های انتشار (Assets)
  */
 export function getApkDownloadUrl(release) {
@@ -167,6 +211,7 @@ export async function checkForUpdate({ timeoutMs = 7000 } = {}) {
     const hasUpdate = isNewerVersion(candidate.tag_name, CURRENT_VERSION);
     const isPrerelease = isPrereleaseRelease(candidate);
     const apkInfo = getApkDownloadUrl(candidate);
+    const desktopInfo = getDesktopInstallerUrl(candidate);
 
     return {
       hasUpdate,
@@ -181,6 +226,9 @@ export async function checkForUpdate({ timeoutMs = 7000 } = {}) {
         apkUrl: apkInfo.url,
         apkSize: apkInfo.size,
         apkName: apkInfo.name,
+        desktopUrl: desktopInfo.url,
+        desktopSize: desktopInfo.size,
+        desktopName: desktopInfo.name,
         raw: candidate,
       },
       error: null,

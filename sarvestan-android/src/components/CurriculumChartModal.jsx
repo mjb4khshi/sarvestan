@@ -86,6 +86,8 @@ const STATUS_BADGE_MAP = {
 const UNIVERSITY_REPORT_LABELS = {
   kntu: { chartCode: '۲۸۴', rulesCode: '۱۰۷', refreshLabel: 'به‌روزرسانی ۱۰۷', rulesName: 'گزارش ۱۰۷' },
   aut: { chartCode: '۲۸۴', rulesCode: '۱۰۷', refreshLabel: 'به‌روزرسانی ۱۰۷', rulesName: 'گزارش ۱۰۷' },
+  iut: { chartCode: '۲۸۴', rulesCode: '۱۰۷', refreshLabel: 'به‌روزرسانی ۱۰۷', rulesName: 'گزارش ۱۰۷' },
+  shahed: { chartCode: '۲۸۴', rulesCode: '۱۰۷', refreshLabel: 'به‌روزرسانی ۱۰۷', rulesName: 'گزارش ۱۰۷' },
   sbu: { chartCode: '۲۷۲', rulesCode: '۲۷۱', refreshLabel: 'به‌روزرسانی ۲۷۲ و ۲۷۱', rulesName: 'گزارش ۲۷۱' },
   ut: { chartCode: '۱۲۷۲', rulesCode: '۱۲۲۵', refreshLabel: 'به‌روزرسانی ۱۲۷۲ و ۱۲۲۵', rulesName: 'گزارش ۱۲۲۵' },
   iust: { chartCode: '۲۷۲', rulesCode: '۱۲۲۵', refreshLabel: 'به‌روزرسانی ۲۷۲ و ۱۲۲۵', rulesName: 'گزارش ۱۲۲۵', golestan1Only: true },

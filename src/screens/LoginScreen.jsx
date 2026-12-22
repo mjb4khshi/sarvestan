@@ -18,9 +18,11 @@ import {
   Building2,
   ExternalLink,
   Sparkles,
+  GitMerge,
 } from 'lucide-react';
 import { openBehestanPage, checkExtensionSync } from '../services/extensionBridge';
 import SarvCheckbox from '../components/SarvCheckbox';
+import FreeProfileWizardModal from '../components/FreeProfileWizardModal';
 import {
   applyManualSession,
   isSessionAlive,
@@ -30,7 +32,11 @@ import {
   getSelectedUniversity,
   setSelectedUniversity,
   getAssetUrl,
+  isManualProfileSession,
+  getSessionSnapshot,
 } from '../services/behestan/session';
+import { getSnapshot, updatePart } from '../services/behestan/store';
+import { hasExistingManualData } from '../services/behestan/manualMerge';
 import {
   fetchDirectCaptcha,
   loginViaBehestanDirect,
@@ -146,7 +152,7 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
   const busyRef = useRef(false);
   const [selectedUni, setSelectedUni] = useState(() => {
     const u = getSelectedUniversity();
-    return u || 'kntu';
+    return u && u !== 'custom' ? u : 'kntu';
   });
   // روش ورود از خود registry خوانده می‌شود؛ تنها خواجه‌نصیر چند متد دارد و تاگل می‌گیرد
   const methodForUni = (uniId) =>
@@ -177,6 +183,11 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
   const [captchaInput, setCaptchaInput] = useState('');
   const [loadingCaptcha, setLoadingCaptcha] = useState(false);
   const [kahadAccounts, setKahadAccounts] = useState(null);
+  const [showFreeWizard, setShowFreeWizard] = useState(false);
+  const [pendingConnectMerge, setPendingConnectMerge] = useState(null);
+  const wasManualRef = useRef(false);
+  const prevManualSessionRef = useRef(null);
+  const manualSnapshotRef = useRef(null);
   const lastTriedRef = useRef({ method: '', username: '', password: '', failed: false });
 
   const loadDirectCaptcha = useCallback(async (uniId = selectedUni, force = false) => {
@@ -219,7 +230,7 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
   // هنگام باز شدن مجدد مدال، دانشگاه انتخاب‌شده را مجدد چک کن
   useEffect(() => {
     const u = getSelectedUniversity();
-    if (u && u !== selectedUni) {
+    if (u && u !== 'custom' && u !== selectedUni) {
       setSelectedUni(u);
     }
   }, [asModal]);
@@ -227,7 +238,7 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
   const handleSelectUni = (uniId) => {
     if (busyRef.current) return;
     setSelectedUni(uniId);
-    setSelectedUniversity(uniId);
+    if (uniId !== 'custom') setSelectedUniversity(uniId);
     // پاک کردن امن کپچا برای درخواست تمیز و منفرد دانشگاه جدید
     captchaDataRef.current = { img: '', cookie: '' };
     setCaptchaData({ img: '', cookie: '', timestamp: 0 });
@@ -258,7 +269,7 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
   const remember = flow.remember !== false;
 
   const handleDismiss = () => {
-    if (busy) return;
+    if (busy || showFreeWizard || pendingConnectMerge) return;
     closeLoginModal();
     onSuccess?.();
   };
@@ -272,6 +283,39 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
 
     if (!username && u) setLoginUsername(u);
     if (!password && p) setLoginPassword(p);
+
+    // ثبت وضعیت پروفایل آزاد فعلی قبل از ورود تا در صورت اتصال موفق، روش ادغام پرسیده شود
+    if (!loginOptions?.selectedUserNo && isManualProfileSession()) {
+      wasManualRef.current = true;
+      const curSess = getSessionSnapshot();
+      const curSnap = getSnapshot() || {};
+      prevManualSessionRef.current = {
+        authMode: 'manual',
+        isLoggedIn: true,
+        university: 'custom',
+        universityName: curSnap?.profile?.universityName || '',
+        studentId: curSess?.studentId || curSnap?.profile?.studentId || '',
+      };
+      try {
+        manualSnapshotRef.current = JSON.parse(
+          JSON.stringify({
+            profile: curSnap.profile || null,
+            schedule: curSnap.schedule || {},
+            exams: curSnap.exams || {},
+            courses: curSnap.courses || [],
+            transcripts: curSnap.transcripts || [],
+            curriculumStats: curSnap.curriculumStats || null,
+            curriculumReport: curSnap.curriculumReport || null,
+          }),
+        );
+      } catch {
+        manualSnapshotRef.current = null;
+      }
+    } else if (!loginOptions?.selectedUserNo) {
+      wasManualRef.current = false;
+      prevManualSessionRef.current = null;
+      manualSnapshotRef.current = null;
+    }
 
     // مسیر ۱: ورود مستقیم بهستان (کپچا) برای همه دانشگاه‌ها (KNTU, SBU, UT)
     if (authMethod === 'direct_captcha') {
@@ -300,6 +344,7 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
         if (!j?.ok || !j?.sid || !j?.ticket) {
           busyRef.current = false;
           try { clearSession(); } catch {}
+          restoreManualIfNeeded();
           if (j?.newCaptcha) {
             const updated = {
               img: j.newCaptcha,
@@ -322,65 +367,29 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
         if (remember) {
           commitCredsOnSuccess(u, p);
         }
-        setSelectedUniversity(selectedUni);
-
-        applyManualSession(
-          {
-            sid: j.sid,
-            ticket: j.ticket,
-            studentId: j.studentId || u,
-            cookies: j.cookies || undefined,
-            university: selectedUni,
-          },
-          { replace: true },
-        );
-
-        if (!isSessionAlive()) {
+        const sessionData = {
+          sid: j.sid,
+          ticket: j.ticket,
+          studentId: j.studentId || u,
+          cookies: j.cookies || undefined,
+          university: selectedUni,
+        };
+        if (wasManualRef.current && hasExistingManualData(manualSnapshotRef.current)) {
           busyRef.current = false;
-          try { clearSession(); } catch {}
-          failLoginFlow(-1, 'نشست سامانه ثبت نشد. دوباره تلاش کنید.');
+          failLoginFlow(-1, '');
+          setPendingConnectMerge({
+            sessionData,
+            uniId: selectedUni,
+            checkBlocked: false,
+            t0,
+            beforeManualSnap: manualSnapshotRef.current,
+          });
           return;
         }
-
-        const wait0 = MIN_STEP_MS - (Date.now() - t0);
-        if (wait0 > 0) await sleep(wait0);
-
-        setLoginStep(1);
-        resetSyncState();
-        await sleep(350);
-
-        setLoginStep(2);
-        try {
-          await Promise.race([
-            runFullSync({ force: true }),
-            sleep(14000).then(() => ({ ok: false, reason: 'timeout' })),
-          ]);
-        } catch (e) {
-          console.warn('[initial sync error]', e);
-        }
-
-        setLoginStep(3);
-        setLoginDone(true);
-        busyRef.current = false;
-        try {
-          sessionStorage.removeItem('sarvestan_manual_logout');
-        } catch {}
-        try {
-          const url = new URL(window.location.href);
-          if (url.searchParams.has('login')) {
-            url.searchParams.delete('login');
-            window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
-          }
-        } catch {}
-        await sleep(400);
-        closeLoginModal();
-        if (typeof onSuccess === 'function') {
-          onSuccess();
-        } else if (!asModal) {
-          window.location.replace(window.location.origin + window.location.pathname);
-        }
+        await completeLiveConnect({ sessionData, uniId: selectedUni, checkBlocked: false, t0, mergeMode: 'replace' });
       } catch (err) {
         busyRef.current = false;
+        restoreManualIfNeeded();
         loadDirectCaptcha(selectedUni, true);
         failLoginFlow(-1, networkErrorMessage(err));
       }
@@ -447,79 +456,32 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
 
         commitCredsOnSuccess(u, p);
 
-        applyManualSession(
-          {
-            sid: j.sid,
-            ticket: j.ticket,
-            studentId: j.studentId || undefined,
-            userId: j.userId || parseUidFromCookies(j.cookies) || undefined,
-            cookies: j.cookies || undefined,
-            university: selectedUni,
-          },
-          { replace: true },
-        );
-
-        if (!isSessionAlive()) {
-          lastTriedRef.current.failed = true;
+        const sessionData = {
+          sid: j.sid,
+          ticket: j.ticket,
+          studentId: j.studentId || undefined,
+          userId: j.userId || parseUidFromCookies(j.cookies) || undefined,
+          cookies: j.cookies || undefined,
+          university: selectedUni,
+        };
+        if (wasManualRef.current && hasExistingManualData(manualSnapshotRef.current)) {
           busyRef.current = false;
-          try { clearSession(); } catch {}
-          failLoginFlow(-1, 'نشست ثبت نشد. رمز را بررسی و دوباره تلاش کنید.');
+          failLoginFlow(-1, '');
+          setPendingConnectMerge({
+            sessionData,
+            uniId: selectedUni,
+            checkBlocked: true,
+            t0,
+            beforeManualSnap: manualSnapshotRef.current,
+          });
           return;
         }
-
-        const wait0 = MIN_STEP_MS - (Date.now() - t0);
-        if (wait0 > 0) await sleep(wait0);
-
-        setLoginStep(1);
-        resetSyncState();
-        await sleep(350);
-
-        setLoginStep(2);
-        let syncBlocked = false;
-        try {
-          const syncRes = await Promise.race([
-            runFullSync({ force: true }),
-            sleep(14000).then(() => ({ ok: false, reason: 'timeout' })),
-          ]);
-          if (syncRes?.reason === 'session-expired' || syncRes?.reason === 'no-session') {
-            syncBlocked = true;
-          }
-        } catch (e) {
-          if (/نشست|session|50216|403/i.test(String(e?.message || e))) syncBlocked = true;
-        }
-
-        if (syncBlocked) {
-          lastTriedRef.current.failed = true;
-          busyRef.current = false;
-          try { clearSession(); } catch {}
-          failLoginFlow(-1, 'نشست معتبر نشد. رمز یا وضعیت حساب را بررسی کنید.');
-          return;
-        }
-
-        setLoginStep(3);
-        setLoginDone(true);
-        busyRef.current = false;
-        try {
-          sessionStorage.removeItem('sarvestan_manual_logout');
-        } catch {}
-        try {
-          const url = new URL(window.location.href);
-          if (url.searchParams.has('login')) {
-            url.searchParams.delete('login');
-            window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
-          }
-        } catch {}
-        await sleep(400);
-        closeLoginModal();
-        if (typeof onSuccess === 'function') {
-          onSuccess();
-        } else if (!asModal) {
-          window.location.replace(window.location.origin + window.location.pathname);
-        }
+        await completeLiveConnect({ sessionData, uniId: selectedUni, checkBlocked: true, t0, mergeMode: 'replace' });
       } catch (err) {
         lastTriedRef.current.failed = true;
         busyRef.current = false;
         try { clearSession(); } catch {}
+        restoreManualIfNeeded();
         failLoginFlow(-1, networkErrorMessage(err));
       }
     }
@@ -529,7 +491,7 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
 
   const card = (
     <div
-      className={`w-full ${asModal ? 'max-w-full' : 'max-w-[400px]'} sarv-card p-6 space-y-4 border border-primary/25 relative`}
+      className={`w-full ${asModal ? 'max-w-full max-h-[90dvh] overflow-y-auto' : 'max-w-[400px]'} sarv-card p-6 space-y-4 border border-primary/25 relative`}
     >
       {asModal && !busy && !done && (
         <button
@@ -554,7 +516,7 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
       </div>
 
       {/* بخش اتصال اختصاصی افزونه کروم (روش بدون رمز عبور) */}
-      {!native && (
+      {!native && selectedUni !== 'custom' && (
         <div className="p-3.5 rounded-2xl bg-primary/10 border border-primary/25 space-y-2.5">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-primary/20 text-primary grid place-items-center shrink-0">
@@ -651,9 +613,6 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
           })()}
 
           <div className="flex items-center gap-1.5 shrink-0 pl-1 text-neutral">
-            <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-lg bg-base-500/30 text-neutral">
-              {UNIVERSITIES.find((u) => u.id === selectedUni)?.shortName}
-            </span>
             <ChevronDown
               className={`w-4 h-4 transition-transform duration-200 ${
                 uniDropdownOpen ? 'rotate-180 text-primary' : ''
@@ -670,7 +629,7 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -6, scale: 0.98 }}
               transition={{ duration: 0.16, ease: 'easeOut' }}
-              className="absolute top-full inset-x-0 mt-2 z-30 p-1.5 rounded-2xl bg-base/95 backdrop-blur-xl border border-base-500/50 shadow-2xl space-y-1 overflow-hidden"
+              className="absolute top-full inset-x-0 mt-2 z-30 p-1.5 rounded-2xl bg-base/95 backdrop-blur-xl border border-base-500/50 shadow-2xl space-y-1 max-h-[300px] overflow-y-auto"
             >
               {UNIVERSITIES.map((uni) => {
                 const isSelected = selectedUni === uni.id;
@@ -713,7 +672,15 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
                           )}
                         </div>
                         <p className="text-[10px] text-neutral mt-0.5 truncate">
-                          {uni.systemName || 'سامانه آموزشی بهستان'} · {uni.shortName}
+                          {uni.systemName || 'سامانه آموزشی بهستان'}
+                          {uni.origin ? (
+                            <>
+                              {' · '}
+                              <span dir="ltr" className="inline-block font-mono">
+                                {uni.origin.replace(/^https?:\/\//i, '').replace(/\/$/, '')}
+                              </span>
+                            </>
+                          ) : null}
                         </p>
                       </div>
                     </div>
@@ -775,6 +742,8 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
                 ? 'سامانه بهستان دانشگاه شهید بهشتی (ems.sbu.ac.ir)'
                 : selectedUni === 'iust'
                 ? 'سامانه گلستان دانشگاه علم و صنعت ایران (golestan.iust.ac.ir)'
+                : selectedUni === 'shahed'
+                ? 'سامانه بهستان دانشگاه شاهد (eduportal.shahed.ac.ir)'
                 : 'سامانه بهستان دانشگاه تهران (ems2.ut.ac.ir)'}
             </span>
           </div>
@@ -915,6 +884,8 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
                 ? 'احراز هویت مرکزی دانشگاه خواجه نصیر (sso.kntu.ac.ir — بدون کپچا)'
                 : selectedUni === 'aut'
                 ? 'سامانه یکپارچه احراز هویت دانشگاه امیرکبیر (accounts.aut.ac.ir — بدون کپچا)'
+                : selectedUni === 'iut'
+                ? 'سامانه احراز هویت مرکزی دانشگاه صنعتی اصفهان (webauth.iut.ac.ir — بدون کپچا)'
                 : 'سامانه احراز هویت مرکزی دانشگاه تهران (sso1.ut.ac.ir)'}
             </span>
           </div>
@@ -983,6 +954,12 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
             </div>
           )}
 
+          {selectedUni === 'iut' && (
+            <div className="rounded-2xl bg-primary-soft/40 border border-primary/20 p-2.5 text-[11px] text-neutral leading-relaxed">
+              احراز هویت از درگاه مرکزی دانشگاه صنعتی اصفهان (<span className="text-primary font-bold">webauth.iut.ac.ir</span> — بدون نیاز به کپچا)
+            </div>
+          )}
+
           <div className="pt-1 px-1">
             <SarvCheckbox
               checked={remember}
@@ -996,16 +973,37 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
         </div>
       )}
 
+      {/* ۳. حالت پروفایل آزاد (سایر دانشگاه‌ها — ورود دستی آفلاین) */}
+      {authMethod === 'manual' && (
+        <div className="rounded-2xl bg-primary-soft/45 border border-primary/25 p-3.5 space-y-2 text-right">
+          <div className="flex items-center gap-2 text-primary">
+            <Sparkles className="w-4 h-4 shrink-0" />
+            <p className="text-[12.5px] font-black">پروفایل آزاد · ورود دستی (آفلاین)</p>
+          </div>
+          <p className="text-[11.5px] text-neutral leading-relaxed">
+            در دانشگاه‌های متصل، اطلاعات (برنامه هفتگی، امتحانات، معدل، چارت و عکس) به‌صورت خودکار از سامانه دانشگاه دریافت می‌شد. در این حالت برای سایر دانشگاه‌ها یا استفادهٔ بدون رمز، خودت اطلاعاتت رو مرحله‌به‌مرحله دستی وارد می‌کنی و همه‌ی امکانات آفلاین (برنامه، آلارم و سایلنت سر کلاس، ویجت‌ها، امتحانات، مطالعه و استوری‌ها) برات فعاله.
+          </p>
+          <p className="text-[10.5px] text-primary/90 leading-relaxed">
+            هر زمان به سامانه دانشگاه وصل شی، خودِ اپ می‌پرسه اطلاعات فعلی جایگزین شن یا فقط بخش‌های خالی پر شن.
+          </p>
+        </div>
+      )}
+
       <motion.button
         type="button"
         whileTap={busy || done ? {} : { scale: 0.97 }}
-        onClick={handleLogin}
+        onClick={() => (authMethod === 'manual' ? setShowFreeWizard(true) : handleLogin())}
         disabled={busy || done}
         className={`btn btn-primary w-full !py-3 text-[14px] font-bold ${
           busy || done ? 'opacity-60 cursor-not-allowed' : ''
         }`}
       >
-        {done ? (
+        {authMethod === 'manual' ? (
+          <>
+            <Sparkles className="w-4 h-4" />
+            شروع راه‌اندازی مرحله‌به‌مرحله
+          </>
+        ) : done ? (
           <>
             <CheckCircle2 className="w-4 h-4" />
             ورود موفق…
@@ -1246,11 +1244,185 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
     document.body
   );
 
+  const restoreManualIfNeeded = () => {
+    if (wasManualRef.current && prevManualSessionRef.current) {
+      try {
+        applyManualSession(prevManualSessionRef.current, { replace: true });
+      } catch {}
+    }
+  };
+
+  const completeLiveConnect = async ({
+    sessionData,
+    uniId,
+    checkBlocked = false,
+    t0 = Date.now(),
+    mergeMode = 'replace',
+    beforeManualSnap = null,
+  }) => {
+    try {
+      busyRef.current = true;
+      setPendingConnectMerge(null);
+      if (mergeMode === 'replace' && beforeManualSnap) {
+        updatePart({
+          profile: { isLoggedIn: true, isManualProfile: false, university: uniId },
+          schedule: {},
+          exams: {},
+          courses: [],
+          transcripts: [],
+          curriculumStats: null,
+          curriculumReport: null,
+        });
+      }
+      setSelectedUniversity(uniId);
+      applyManualSession(sessionData, { replace: true });
+      if (!isSessionAlive()) {
+        lastTriedRef.current.failed = true;
+        busyRef.current = false;
+        try { clearSession(); } catch {}
+        restoreManualIfNeeded();
+        failLoginFlow(-1, 'نشست معتبر نشد. دوباره تلاش کنید.');
+        return;
+      }
+      const wait0 = MIN_STEP_MS - (Date.now() - t0);
+      if (wait0 > 0) await sleep(wait0);
+      setLoginStep(1);
+      resetSyncState();
+      await sleep(350);
+      setLoginStep(2);
+      let syncBlocked = false;
+      try {
+        const syncRes = await Promise.race([
+          runFullSync({
+            force: true,
+            mergeMode,
+            beforeManualSnap: mergeMode === 'fill_empty' ? beforeManualSnap : null,
+            connectedUniId: uniId,
+          }),
+          sleep(14000).then(() => ({ ok: false, reason: 'timeout' })),
+        ]);
+        if (checkBlocked && (syncRes?.reason === 'session-expired' || syncRes?.reason === 'no-session')) {
+          syncBlocked = true;
+        }
+      } catch (e) {
+        if (checkBlocked && /نشست|session|50216|403/i.test(String(e?.message || e))) syncBlocked = true;
+      }
+      if (syncBlocked) {
+        lastTriedRef.current.failed = true;
+        busyRef.current = false;
+        try { clearSession(); } catch {}
+        restoreManualIfNeeded();
+        failLoginFlow(-1, 'نشست معتبر نشد. رمز یا وضعیت حساب را بررسی کنید.');
+        return;
+      }
+      wasManualRef.current = false;
+      prevManualSessionRef.current = null;
+      manualSnapshotRef.current = null;
+      setLoginStep(3);
+      setLoginDone(true);
+      busyRef.current = false;
+      try { sessionStorage.removeItem('sarvestan_manual_logout'); } catch {}
+      try {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has('login')) {
+          url.searchParams.delete('login');
+          window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
+        }
+      } catch {}
+      await sleep(400);
+      closeLoginModal();
+      if (typeof onSuccess === 'function') onSuccess();
+      else if (!asModal) window.location.replace(window.location.origin + window.location.pathname);
+    } catch (err) {
+      lastTriedRef.current.failed = true;
+      busyRef.current = false;
+      try { clearSession(); } catch {}
+      restoreManualIfNeeded();
+      failLoginFlow(-1, networkErrorMessage(err));
+    }
+  };
+
+  const mergeChoiceModal =
+    pendingConnectMerge &&
+    typeof document !== 'undefined' &&
+    createPortal(
+      <div className="fixed inset-0 z-[1300] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm" dir="rtl">
+        <motion.div
+          initial={{ scale: 0.95, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          style={{ backgroundColor: 'var(--theme-color-base, #161618)' }}
+          className="w-full max-w-[390px] rounded-3xl border border-base-500/60 p-5 shadow-2xl space-y-4 text-right"
+        >
+          <div className="flex items-center gap-3">
+            <span className="w-10 h-10 rounded-2xl bg-primary-soft text-primary grid place-items-center shrink-0">
+              <GitMerge className="w-5 h-5" />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-[15px] font-black text-base-content">اتصال به سامانه دانشگاه موفق شد</h3>
+              <p className="text-[11px] text-neutral mt-0.5">با اطلاعات پروفایل آزاد قبلی‌ت چه کنیم؟</p>
+            </div>
+          </div>
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={() => completeLiveConnect({ ...pendingConnectMerge, mergeMode: 'fill_empty' })}
+              className="w-full p-3.5 rounded-2xl bg-primary-soft border border-primary/40 hover:bg-primary/20 text-right transition cursor-pointer"
+            >
+              <p className="text-[13px] font-black text-primary">فقط بخش‌های خالی پر شوند (پیشنهادی)</p>
+              <p className="text-[11px] text-neutral mt-1 leading-relaxed">
+                نام، برنامه، امتحانات و چارت دستی تو حفظ می‌شن و فقط عکس، امور مالی، کارپوشه و موارد خالی اضافه می‌شن.
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => completeLiveConnect({ ...pendingConnectMerge, mergeMode: 'replace' })}
+              className="w-full p-3.5 rounded-2xl bg-base-500/15 border border-base-500/35 hover:bg-base-500/25 text-right transition cursor-pointer"
+            >
+              <p className="text-[13px] font-black text-base-content">جایگزینی کامل با اطلاعات دانشگاه</p>
+              <p className="text-[11px] text-neutral mt-1 leading-relaxed">
+                پروفایل، برنامه هفتگی، امتحانات و دروس با دیتای رسمی سامانه جایگزین می‌شن (تسک‌ها و تایمر مطالعه حفظ می‌شن).
+              </p>
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setPendingConnectMerge(null);
+              restoreManualIfNeeded();
+            }}
+            className="w-full py-2 text-center text-[12px] font-bold text-neutral hover:text-base-content cursor-pointer"
+          >
+            انصراف و ماندن در پروفایل آزاد
+          </button>
+        </motion.div>
+      </div>,
+      document.body,
+    );
+
+  const freeWizardPortal =
+    showFreeWizard &&
+    typeof document !== 'undefined' &&
+    createPortal(
+      <FreeProfileWizardModal
+        mode="create"
+        onClose={() => setShowFreeWizard(false)}
+        onComplete={() => {
+          setShowFreeWizard(false);
+          closeLoginModal();
+          if (typeof onSuccess === 'function') onSuccess();
+          else if (!asModal) window.location.replace(window.location.origin + window.location.pathname);
+        }}
+      />,
+      document.body,
+    );
+
   if (asModal) {
     if (typeof document === 'undefined') return null;
     return createPortal(
       <div className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center">
         {kahadModal}
+        {mergeChoiceModal}
+        {freeWizardPortal}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -1263,7 +1435,7 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: '30%', opacity: 0 }}
           transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-          className="relative z-10 w-full max-w-[430px] px-4 pb-[env(safe-area-inset-bottom,16px)] sm:pb-0 max-h-[92dvh] overflow-y-auto"
+          className="relative z-10 w-full max-w-[430px] px-4 py-4 pb-[max(16px,env(safe-area-inset-bottom,16px))]"
         >
           {card}
         </motion.div>
@@ -1275,6 +1447,8 @@ export default function LoginScreen({ onSuccess, asModal = false }) {
   return (
     <div className="min-h-full bg-base text-base-content mobile-shell">
       {kahadModal}
+      {mergeChoiceModal}
+      {freeWizardPortal}
       <motion.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}

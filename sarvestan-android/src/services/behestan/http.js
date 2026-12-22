@@ -5,6 +5,7 @@
  */
 
 import { getUniversityOrigin } from './session';
+import { getNativeHttp, isTauriDesktop } from './nativeHttp';
 
 let chain = Promise.resolve();
 let seq = 800000100;
@@ -19,22 +20,14 @@ export function delay(ms) {
 }
 
 function getCapacitorHttp() {
-  try {
-    const C = globalThis.Capacitor;
-    // فقط روی پلتفرم نیتیو موبایل (اندروید/iOS) از CapacitorHttp استفاده کن؛
-    // روی مرورگر وب، CapacitorHttp یک شبیه‌ساز است که fetch خام بدون CORS می‌زند!
-    if (C?.isNativePlatform?.() && C?.Plugins?.CapacitorHttp) {
-      return C.Plugins.CapacitorHttp;
-    }
-  } catch {}
-  return null;
+  return getNativeHttp();
 }
 
 /** آیا باید از پراکسی لوکال استفاده کنیم؟ */
 export function shouldUseLocalProxy() {
   try {
     const C = globalThis.Capacitor;
-    if (C?.isNativePlatform?.()) return false;
+    if (C?.isNativePlatform?.() || isTauriDesktop()) return false;
     const h = location.hostname;
     // داخل بهستان/SSO/شهید بهشتی/امیرکبیر: مستقیم
     if (
@@ -42,12 +35,16 @@ export function shouldUseLocalProxy() {
       h.endsWith('sbu.ac.ir') ||
       h.endsWith('aut.ac.ir') ||
       h.endsWith('ut.ac.ir') ||
+      h.endsWith('iut.ac.ir') ||
       h.includes('behestan') ||
       h.includes('sso.kntu') ||
       h.includes('ems.sbu') ||
       h.includes('ems2.ut') ||
       h.includes('portal.aut') ||
-      h.includes('golestan.iust')
+      h.includes('webauth.iut') ||
+      h.includes('golestan.iust') ||
+      h.endsWith('shahed.ac.ir') ||
+      h.includes('eduportal.shahed')
     ) {
       return false;
     }
@@ -119,6 +116,10 @@ async function rawPost(url, bodyObj) {
       finalUrl = url.replace('https://ems2.ut.ac.ir', '/ut-api');
     } else if (url.startsWith('https://portal.aut.ac.ir')) {
       finalUrl = url.replace('https://portal.aut.ac.ir', '/aut-api');
+    } else if (url.startsWith('https://behestan.iut.ac.ir')) {
+      finalUrl = url.replace('https://behestan.iut.ac.ir', '/iut-api');
+    } else if (url.startsWith('https://eduportal.shahed.ac.ir')) {
+      finalUrl = url.replace('https://eduportal.shahed.ac.ir', '/shahed-api');
     }
   }
 

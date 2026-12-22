@@ -99,19 +99,20 @@ export async function fetchDirectCaptcha(uniId = 'kntu') {
   if (uniId === 'iust') {
     if (http?.get && http?.post) {
       try {
-        // ۱. دریافت نشست از لود بالانسر
+        // ۱. دریافت نشست از لود بالانسر (بدون دنبال کردن ریدایرکت تا Set-Cookie پاسخ ۳۰۲ از دست نرود)
         const r0 = await http.get({
           url: `${origin}/home/balancer/balancer.aspx?vv=2&cost=main`,
           headers: {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
           },
+          disableRedirects: true,
           connectTimeout: 15000,
           readTimeout: 20000,
         });
         const rawSetCookie = r0.headers?.['set-cookie'] || r0.headers?.['Set-Cookie'] || '';
-        const mSession = String(rawSetCookie).match(/ASP\.NET_SessionId=[^;, ]+/i);
-        const sessionCookie = mSession ? mSession[0] : '';
-        const cookieHeader = `${sessionCookie}; u=; lt=; su=; ft=; f=; seq=`;
+        let mSession = String(rawSetCookie).match(/ASP\.NET_SessionId=[^;, ]+/i);
+        let sessionCookie = mSession ? mSession[0] : '';
+        let cookieHeader = `${sessionCookie}; u=; lt=; su=; ft=; f=; seq=`;
 
         // ۲. فراخوانی AuthUser از مسیر nav.aspx تا سرور lastm به‌روز را خودش برگرداند (بدون هاردکد تاریخ)
         const page1 = await http.get({
@@ -124,6 +125,14 @@ export async function fetchDirectCaptcha(uniId = 'kntu') {
           connectTimeout: 15000,
           readTimeout: 20000,
         });
+        if (!sessionCookie) {
+          const p1Sc = page1.headers?.['set-cookie'] || page1.headers?.['Set-Cookie'] || '';
+          const p1m = String(p1Sc).match(/ASP\.NET_SessionId=[^;, ]+/i);
+          if (p1m) {
+            sessionCookie = p1m[0];
+            cookieHeader = `${sessionCookie}; u=; lt=; su=; ft=; f=; seq=`;
+          }
+        }
         const html1 = String(page1.data || '');
         const authPath = resolveIustAuthPath(html1);
         const authFullUrl = `${origin}${authPath}`;
@@ -161,7 +170,7 @@ export async function fetchDirectCaptcha(uniId = 'kntu') {
         const ev2 = (html2.match(/id="__EVENTVALIDATION"\s+value="([^"]+)"/) || [])[1] || ev1;
         const vsg2 = (html2.match(/id="__VIEWSTATEGENERATOR"\s+value="([^"]+)"/) || [])[1] || vsg1;
 
-        // ۴. دریافت تصویر کپچا
+        // ۴. دریافت تصویر کپچا (CapacitorHttp در اندروید با responseType:'blob' خروجی base64 تمیز برمی‌گرداند)
         const captRes = await http.get({
           url: `${origin}/Forms/AuthenticateUser/captcha.aspx?${Math.random()}`,
           headers: {
@@ -169,16 +178,19 @@ export async function fetchDirectCaptcha(uniId = 'kntu') {
             Cookie: cookieHeader,
             Referer: `${origin}/Forms/AuthenticateUser/LoginPage.htm`,
           },
-          responseType: 'base64',
+          responseType: 'blob',
           connectTimeout: 15000,
           readTimeout: 20000,
         });
+        const cleanCaptcha = String(captRes.data || '')
+          .replace(/^data:image\/[^;]+;base64,/i, '')
+          .replace(/\s+/g, '');
 
         lastIustState = { vs: vs2, ev: ev2, vsg: vsg2, cookie: cookieHeader, authUrl: authPath2 };
 
         return {
           ok: true,
-          captcha: captRes.data,
+          captcha: cleanCaptcha,
           cookie: cookieHeader,
           vs: vs2,
           ev: ev2,

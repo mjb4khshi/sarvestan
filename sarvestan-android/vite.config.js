@@ -274,7 +274,9 @@ function sbuLoginPlugin() {
           if (uniId === 'sbu') targetOrigin = 'https://ems.sbu.ac.ir';
           else if (uniId === 'ut') targetOrigin = 'https://ems2.ut.ac.ir';
           else if (uniId === 'aut') targetOrigin = 'https://portal.aut.ac.ir';
+          else if (uniId === 'iut') targetOrigin = 'https://behestan.iut.ac.ir';
           else if (uniId === 'iust') targetOrigin = 'https://golestan.iust.ac.ir';
+          else if (uniId === 'shahed') targetOrigin = 'https://eduportal.shahed.ac.ir';
 
           if (uniId === 'iust') {
             const captData = await fetchIustCaptchaHelper(targetOrigin);
@@ -329,7 +331,9 @@ function sbuLoginPlugin() {
             if (uniId === 'sbu') targetOrigin = 'https://ems.sbu.ac.ir';
             else if (uniId === 'ut') targetOrigin = 'https://ems2.ut.ac.ir';
             else if (uniId === 'aut') targetOrigin = 'https://portal.aut.ac.ir';
+            else if (uniId === 'iut') targetOrigin = 'https://behestan.iut.ac.ir';
             else if (uniId === 'iust') targetOrigin = 'https://golestan.iust.ac.ir';
+            else if (uniId === 'shahed') targetOrigin = 'https://eduportal.shahed.ac.ir';
 
             console.log(`[direct-login-server] request for uni=${uniId} user="${username}"`);
 
@@ -540,6 +544,9 @@ function behestanCorsPlugin() {
           (req.url.startsWith('/behestan-api') ||
             req.url.startsWith('/sbu-api') ||
             req.url.startsWith('/ut-api') ||
+            req.url.startsWith('/aut-api') ||
+            req.url.startsWith('/iut-api') ||
+            req.url.startsWith('/shahed-api') ||
             req.url.startsWith('/iust-api'))
         ) {
           res.setHeader('Access-Control-Allow-Origin', '*');
@@ -570,6 +577,7 @@ export default defineConfig({
         '**/dist/**',
         '**/.behestan*',
         '**/.iust-debug/**',
+        '**/src-tauri/**',
         '**/*.txt',
         '**/*.har',
         '**/*.log',
@@ -908,6 +916,128 @@ export default defineConfig({
               }
             });
 
+            try {
+              res.setHeader('Access-Control-Allow-Origin', '*');
+              res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+              res.setHeader(
+                'Access-Control-Allow-Headers',
+                'Content-Type, Accept, Authorization, X-Requested-With, X-Behestan-Cookie, X-Behestan-Sid',
+              );
+            } catch {}
+          });
+        },
+      },
+      '/iut-api': {
+        target: 'https://behestan.iut.ac.ir',
+        changeOrigin: true,
+        secure: false,
+        followRedirects: true,
+        autoRewrite: true,
+        protocolRewrite: 'http',
+        rewrite: (path) => path.replace(/^\/iut-api/, ''),
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          Accept: 'application/json, text/plain, */*',
+          'Accept-Language': 'fa-IR,fa;q=0.9,en;q=0.8',
+          Origin: 'https://behestan.iut.ac.ir',
+          Referer: 'https://behestan.iut.ac.ir/browser/fa/',
+        },
+        configure: (proxy) => {
+          proxy.on('error', (err, req, res) => {
+            console.error('[iut-proxy error]', req?.method, req?.url, err?.message || err);
+            if (!res.headersSent) {
+              res.writeHead(502, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Access-Control-Allow-Origin': '*',
+              });
+              res.end(JSON.stringify({ error: 'Proxy error', message: String(err?.message || err) }));
+            }
+          });
+          proxy.on('proxyReq', (proxyReq, req) => {
+            let cookie = req.headers['x-behestan-cookie'] || '';
+            let sid = req.headers['x-behestan-sid'] || '';
+            if (!cookie && !sid) {
+              try {
+                const s = JSON.parse(fs.readFileSync(path.join(process.cwd(), '.behestan-session.json'), 'utf8'));
+                if (s?.university === 'iut') {
+                  cookie = s.cookies || '';
+                  sid = s.sid || '';
+                }
+              } catch {}
+            }
+            if (sid && !/ASP\.NET_SessionId=/i.test(cookie)) cookie = mergeCookies(cookie, [`ASP.NET_SessionId=${sid}`]);
+            proxyReq.removeHeader('x-behestan-cookie');
+            proxyReq.removeHeader('x-behestan-sid');
+            proxyReq.removeHeader('cookie');
+            if (cookie) proxyReq.setHeader('Cookie', cookie);
+          });
+          proxy.on('proxyRes', (proxyRes, req, res) => {
+            const loc = proxyRes.headers['location'];
+            if (loc) {
+              proxyRes.headers['location'] = loc.replace(/^https?:\/\/behestan\.iut\.ac\.ir/i, '/iut-api');
+            }
+            try {
+              res.setHeader('Access-Control-Allow-Origin', '*');
+              res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+              res.setHeader(
+                'Access-Control-Allow-Headers',
+                'Content-Type, Accept, Authorization, X-Requested-With, X-Behestan-Cookie, X-Behestan-Sid',
+              );
+            } catch {}
+          });
+        },
+      },
+      '/shahed-api': {
+        target: 'https://eduportal.shahed.ac.ir',
+        changeOrigin: true,
+        secure: false,
+        followRedirects: true,
+        autoRewrite: true,
+        protocolRewrite: 'http',
+        rewrite: (path) => path.replace(/^\/shahed-api/, ''),
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          Accept: 'application/json, text/plain, */*',
+          'Accept-Language': 'fa-IR,fa;q=0.9,en;q=0.8',
+          Origin: 'https://eduportal.shahed.ac.ir',
+          Referer: 'https://eduportal.shahed.ac.ir/browser/fa/',
+        },
+        configure: (proxy) => {
+          proxy.on('error', (err, req, res) => {
+            console.error('[shahed-proxy error]', req?.method, req?.url, err?.message || err);
+            if (!res.headersSent) {
+              res.writeHead(502, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Access-Control-Allow-Origin': '*',
+              });
+              res.end(JSON.stringify({ error: 'Proxy error', message: String(err?.message || err) }));
+            }
+          });
+          proxy.on('proxyReq', (proxyReq, req) => {
+            let cookie = req.headers['x-behestan-cookie'] || '';
+            let sid = req.headers['x-behestan-sid'] || '';
+            if (!cookie && !sid) {
+              try {
+                const s = JSON.parse(fs.readFileSync(path.join(process.cwd(), '.behestan-session.json'), 'utf8'));
+                if (s?.university === 'shahed') {
+                  cookie = s.cookies || '';
+                  sid = s.sid || '';
+                }
+              } catch {}
+            }
+            if (sid && !/ASP\.NET_SessionId=/i.test(cookie)) cookie = mergeCookies(cookie, [`ASP.NET_SessionId=${sid}`]);
+            proxyReq.removeHeader('x-behestan-cookie');
+            proxyReq.removeHeader('x-behestan-sid');
+            proxyReq.removeHeader('cookie');
+            if (cookie) proxyReq.setHeader('Cookie', cookie);
+          });
+          proxy.on('proxyRes', (proxyRes, req, res) => {
+            const loc = proxyRes.headers['location'];
+            if (loc) {
+              proxyRes.headers['location'] = loc.replace(/^https?:\/\/eduportal\.shahed\.ac\.ir/i, '/shahed-api');
+            }
             try {
               res.setHeader('Access-Control-Allow-Origin', '*');
               res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');

@@ -157,12 +157,15 @@ export default function AiAdvisorPromptModal({ isOpen, onClose }) {
 
     const modeObj = CONSULTATION_MODES.find((m) => m.id === selectedMode) || CONSULTATION_MODES[0];
 
+    let sectionNo = 1;
+    const sec = (title) => `### ${toFaDigits(sectionNo++)}. ${title}`;
+
     let p = `نقش شما: یک مشاور و منتور ارشد تحصیلی دانشگاهی با تجربه بالا است.
 هدف: تحلیل دقیق سوابق تحصیلی این دانشجو و ارائه راهکارهای عملی، برنامه‌ریزی واقع‌بینانه و توصیه‌های تخصصی.
 
 ---
 
-### ۱. مشخصات دانشجو و مقطع
+${sec('مشخصات دانشجو و مقطع')}
 - دانشگاه: ${uniName}
 - دانشکده / گروه: ${student.college || vm.profile?.faculty || 'مشخص‌نشده'}
 - رشته تحصیلی: ${student.major || vm.profile?.major || 'مشخص‌نشده'}
@@ -173,7 +176,7 @@ ${hidePrivacyInfo ? '- هویت: دانشجو (نام و شماره دانشجو
 
 ---
 
-### ۲. خلاصه وضعیت تحصیلی و معدل
+${sec('خلاصه وضعیت تحصیلی و معدل')}
 - معدل کل تجمعی: ${toFaDigits(gpa)} از ۲۰
 - کل واحدهای گذرانده‌شده تا این ترم: ${toFaDigits(totalPassedCredits)} واحد
 - واحدهای در حال اخذ در ترم جاری: ${toFaDigits(currentTermUnits)} واحد
@@ -184,7 +187,7 @@ ${hidePrivacyInfo ? '- هویت: دانشجو (نام و شماره دانشجو
     if (includeSchedule && currentTermCourses.length > 0) {
       p += `\n---
 
-### ۳. دروس ترم جاری (${vm.termLabel || 'نیمسال جاری'})
+${sec(`دروس ترم جاری (${vm.termLabel || 'نیمسال جاری'})`)}
 مجموع واحدهای اخذشده: ${toFaDigits(currentTermUnits)} واحد\n`;
       currentTermCourses.forEach((c, idx) => {
         const scheduleInfo = c.timeStr ? ` | زمان کلاس: ${c.timeStr}` : '';
@@ -197,7 +200,7 @@ ${hidePrivacyInfo ? '- هویت: دانشجو (نام و شماره دانشجو
     if (includeExams && exams.length > 0) {
       p += `\n---
 
-### ۴. تقویم امتحانات و کوییزها (به ترتیب برگزاری)
+${sec('تقویم امتحانات و کوییزها (به ترتیب برگزاری)')}
 `;
       exams.forEach((ex, idx) => {
         const catLabel = getExamCategoryLabel(ex.category || ex.examType);
@@ -210,7 +213,8 @@ ${hidePrivacyInfo ? '- هویت: دانشجو (نام و شماره دانشجو
         const timeStr = ex.examTime && ex.examTime !== 'ـ' ? ` ساعت ${toFaDigits(ex.examTime)}` : '';
         const dateStr = ex.examDate && ex.examDate !== 'ـ' ? toFaDigits(ex.examDate) : 'تاریخ نامشخص';
         const dayStr = ex.day ? ` (${ex.day})` : '';
-        const profStr = ex.instructor && ex.instructor !== 'ـ' ? ` | استاد: ${ex.instructor}` : '';
+        const rawProf = ex.instructor && ex.instructor !== 'ـ' ? ex.instructor : ex.professor;
+        const profStr = rawProf && rawProf !== 'ـ' ? ` | استاد: ${rawProf}` : '';
         p += `${toFaDigits(idx + 1)}. ${catLabel} ${ex.course} (${toFaDigits(ex.unit || 0)} واحد): ${dateStr}${dayStr}${timeStr} [${dLeft}]${profStr}\n`;
       });
     }
@@ -219,7 +223,7 @@ ${hidePrivacyInfo ? '- هویت: دانشجو (نام و شماره دانشجو
     if (includeFullTranscript && termsData.length > 0) {
       p += `\n---
 
-### ۵. کارنامه و سوابق نمرات به تفکیک نیمسال‌ها\n`;
+${sec('کارنامه و سوابق نمرات به تفکیک نیمسال‌ها')}\n`;
 
       termsData.forEach((term, idx) => {
         const termTitle = term.name || term.shortName || `ترم ${termsData.length - idx}`;
@@ -244,7 +248,14 @@ ${hidePrivacyInfo ? '- هویت: دانشجو (نام و شماره دانشجو
                 isScoreDetermined = false;
               }
             } else {
+              const rawEn = String(finalScore)
+                .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+                .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+                .replace(/[٫,]/g, '.')
+                .trim();
+              const isNumeric = rawEn !== '' && !isNaN(Number(rawEn));
               finalScore = toFaDigits(finalScore);
+              isScoreDetermined = isNumeric;
             }
             p += `- ${courseTitle} (${unitCount} واحد): ${isScoreDetermined ? `نمره ${finalScore}` : finalScore}\n`;
           });
@@ -345,7 +356,7 @@ ${hidePrivacyInfo ? '- هویت: دانشجو (نام و شماره دانشجو
         snap?.prereqGraph,
       );
       if (openTasks.length > 0 || curState?.totalCredits > 0) {
-        p += `\n---\n\n### ۶. وضعیت تکالیف پلنر و پیشرفت چارت\n`;
+        p += `\n---\n\n${sec('وضعیت تکالیف پلنر و پیشرفت چارت')}\n`;
         if (curState?.totalCredits > 0) {
           const remUnits = Math.max(0, (curState.totalCredits || 0) - (curState.passedCredits || 0));
           p += `- وضعیت چارت: ${toFaDigits(curState.passedCredits || 0)} واحد گذرانده‌شده از ${toFaDigits(curState.totalCredits)} واحد (باقیمانده: ${toFaDigits(remUnits)} واحد)\n`;
@@ -375,7 +386,7 @@ ${hidePrivacyInfo ? '- هویت: دانشجو (نام و شماره دانشجو
     // درخواست و سوال دانشجو از هوش مصنوعی
     p += `\n---
 
-### ۶. هدف و سوال دانشجو از شما:
+${sec('هدف و سوال دانشجو از شما:')}
 ${modeObj.goalPrompt}
 `;
 

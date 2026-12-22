@@ -46,12 +46,16 @@ export function shouldUseLocalProxy() {
       h.endsWith('sbu.ac.ir') ||
       h.endsWith('aut.ac.ir') ||
       h.endsWith('ut.ac.ir') ||
+      h.endsWith('iut.ac.ir') ||
       h.includes('behestan') ||
       h.includes('sso.kntu') ||
       h.includes('ems.sbu') ||
       h.includes('ems2.ut') ||
       h.includes('portal.aut') ||
-      h.includes('golestan.iust')
+      h.includes('webauth.iut') ||
+      h.includes('golestan.iust') ||
+      h.endsWith('shahed.ac.ir') ||
+      h.includes('eduportal.shahed')
     ) {
       return false;
     }
@@ -123,6 +127,10 @@ async function rawPost(url, bodyObj) {
       finalUrl = url.replace('https://ems2.ut.ac.ir', '/ut-api');
     } else if (url.startsWith('https://portal.aut.ac.ir')) {
       finalUrl = url.replace('https://portal.aut.ac.ir', '/aut-api');
+    } else if (url.startsWith('https://behestan.iut.ac.ir')) {
+      finalUrl = url.replace('https://behestan.iut.ac.ir', '/iut-api');
+    } else if (url.startsWith('https://eduportal.shahed.ac.ir')) {
+      finalUrl = url.replace('https://eduportal.shahed.ac.ir', '/shahed-api');
     }
   }
 

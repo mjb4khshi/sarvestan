@@ -110,7 +110,34 @@ export function getAssetUrl(path) {
   return './' + clean;
 }
 
+export function isManualProfileSession() {
+  try {
+    const m = loadManual();
+    if (m?.sid && m?.ticket) return false;
+    const prof = JSON.parse(localStorage.getItem('sarvestan_live_profile') || 'null');
+    if (prof?.isManualProfile === true) return true;
+    // اگر پروفایل از بکاپ JSON/QR بهستان/گلستان بازیابی شده، حتی با وجود session دستی قدیمی نباید آزاد حساب شود
+    if (prof && (prof.fullName || prof.studentId || prof.university) && prof.isManualProfile !== true) {
+      return false;
+    }
+    return m?.authMode === 'manual';
+  } catch {
+    return false;
+  }
+}
+
+export function getCustomUniversityName() {
+  try {
+    const m = loadManual();
+    if (m?.universityName && String(m.universityName).trim()) return String(m.universityName).trim();
+    const prof = JSON.parse(localStorage.getItem('sarvestan_live_profile') || 'null');
+    if (prof?.universityName && String(prof.universityName).trim()) return String(prof.universityName).trim();
+  } catch {}
+  return '';
+}
+
 export function getUniversityLogo(uniId) {
+  if (uniId === 'custom') return getAssetUrl('sarv-logo.png');
   const uni = UNIVERSITIES.find((u) => u.id === uniId) || UNIVERSITIES[0];
   return getAssetUrl(uni.logo);
 }
@@ -189,7 +216,7 @@ export const UNIVERSITIES = [
     lmsUrl: 'https://lms.aut.ac.ir/',
     authMethod: 'sso',
     logo: getAssetUrl('aut-logo.png'),
-    systemName: 'سامانه بهستان امیرکبیر',
+    systemName: 'سامانه بهستان',
   },
   {
     id: 'sbu',
@@ -199,7 +226,7 @@ export const UNIVERSITIES = [
     lmsUrl: 'https://lms.sbu.ac.ir/',
     authMethod: 'direct_captcha',
     logo: getAssetUrl('sbu-logo.svg'),
-    systemName: 'سامانه آموزشی بهستان',
+    systemName: 'سامانه بهستان',
   },
   {
     id: 'ut',
@@ -209,7 +236,17 @@ export const UNIVERSITIES = [
     lmsUrl: 'https://elearning.ut.ac.ir/',
     authMethod: 'sso',
     logo: getAssetUrl('ut-logo.svg'),
-    systemName: 'سامانه گلستان / بهستان ۲',
+    systemName: 'سامانه بهستان',
+  },
+  {
+    id: 'iut',
+    name: 'دانشگاه صنعتی اصفهان',
+    shortName: 'صنعتی اصفهان',
+    origin: 'https://behestan.iut.ac.ir',
+    lmsUrl: 'https://yekta.iut.ac.ir/',
+    authMethod: 'sso',
+    logo: getAssetUrl('iut-logo.svg'),
+    systemName: 'سامانه بهستان',
   },
   {
     id: 'iust',
@@ -219,7 +256,27 @@ export const UNIVERSITIES = [
     lmsUrl: 'https://lms.iust.ac.ir/',
     authMethod: 'direct_captcha',
     logo: getAssetUrl('iust-logo.png'),
-    systemName: 'سامانه گلستان ۱ (آزمایشی)',
+    systemName: 'سامانه گلستان',
+  },
+  {
+    id: 'shahed',
+    name: 'دانشگاه شاهد',
+    shortName: 'شاهد',
+    origin: 'https://eduportal.shahed.ac.ir',
+    lmsUrl: 'https://studentlms.shahed.ac.ir/',
+    authMethod: 'direct_captcha',
+    logo: getAssetUrl('shahed-logo.png'),
+    systemName: 'سامانه بهستان',
+  },
+  {
+    id: 'custom',
+    name: 'سایر دانشگاه‌ها (پروفایل آزاد)',
+    shortName: 'پروفایل آزاد',
+    origin: '',
+    lmsUrl: '',
+    authMethod: 'manual',
+    logo: getAssetUrl('sarv-logo.png'),
+    systemName: 'نیاز به ورود اطلاعات به‌صورت دستی',
   },
 ];
 
@@ -228,17 +285,26 @@ const UNI_KEY = 'sarvestan_selected_university';
 export function getSelectedUniversity() {
   try {
     const manual = loadManual();
-    if (manual?.university) return manual.university;
+    const profile = JSON.parse(localStorage.getItem('sarvestan_live_profile') || 'null');
+    const isStaleManualOnLiveBackup =
+      manual?.university === 'custom' &&
+      !(manual?.sid && manual?.ticket) &&
+      profile &&
+      profile.isManualProfile !== true &&
+      (profile.fullName || profile.studentId || profile.university);
+    if (manual?.university && !isStaleManualOnLiveBackup) return manual.university;
     const stored = localStorage.getItem(UNI_KEY);
-    if (stored) {
+    if (stored && !(stored === 'custom' && isStaleManualOnLiveBackup)) {
       return stored;
     }
-    const profile = JSON.parse(localStorage.getItem('sarvestan_live_profile') || 'null');
+    if (profile?.isManualProfile) return 'custom';
     if (profile?.university) return profile.university;
     if (profile?.faculty && /امیرکبیر|پلی‌تکنیک/i.test(profile.faculty)) return 'aut';
     if (profile?.faculty && /بهشتی/i.test(profile.faculty)) return 'sbu';
     if (profile?.faculty && /تهران|دانشکدگان/i.test(profile.faculty)) return 'ut';
+    if (profile?.faculty && /صنعتی اصفهان/i.test(profile.faculty)) return 'iut';
     if (profile?.faculty && /علم و صنعت/i.test(profile.faculty)) return 'iust';
+    if (profile?.faculty && /شاهد/i.test(profile.faculty)) return 'shahed';
     return 'kntu';
   } catch {
     return 'kntu';
@@ -253,29 +319,36 @@ export function setSelectedUniversity(uniId) {
 }
 
 export function getUniversityOrigin(uniId = getSelectedUniversity()) {
+  if (uniId === 'custom') return '';
   if (uniId === 'aut') return 'https://portal.aut.ac.ir';
   if (uniId === 'sbu') return 'https://ems.sbu.ac.ir';
   if (uniId === 'ut') return 'https://ems2.ut.ac.ir';
+  if (uniId === 'iut') return 'https://behestan.iut.ac.ir';
   if (uniId === 'iust') return 'https://golestan.iust.ac.ir';
+  if (uniId === 'shahed') return 'https://eduportal.shahed.ac.ir';
   return 'https://behestan.kntu.ac.ir';
 }
 
 export function getUniversityName(uniId = getSelectedUniversity()) {
+  if (uniId === 'custom') return getCustomUniversityName() || 'دانشگاه دلخواه';
   const found = UNIVERSITIES.find((u) => u.id === uniId);
   return found?.name || 'دانشگاه صنعتی خواجه نصیرالدین طوسی';
 }
 
 export function getUniversityShortName(uniId = getSelectedUniversity()) {
+  if (uniId === 'custom') return getCustomUniversityName() || 'پروفایل آزاد';
   const found = UNIVERSITIES.find((u) => u.id === uniId);
   return found?.shortName || found?.name || 'خواجه نصیر';
 }
 
 export function getUniversityLmsUrl(uniId = getSelectedUniversity()) {
+  if (uniId === 'custom') return '';
   const found = UNIVERSITIES.find((u) => u.id === uniId);
   return found?.lmsUrl || 'https://vc.kntu.ac.ir/';
 }
 
 export function getUniversitySystemName(uniId = getSelectedUniversity()) {
+  if (uniId === 'custom') return 'پروفایل آزاد · آفلاین';
   const found = UNIVERSITIES.find((u) => u.id === uniId);
   return found?.systemName || 'سامانه بهستان';
 }

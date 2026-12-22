@@ -31,6 +31,7 @@ public class ClassReminderReceiver extends BroadcastReceiver {
     private static final String ALARM_ITEMS_KEY = "items";
     private static final long STALE_CLASS_MS = 20L * 60_000L;
     private static final long STALE_EXAM_SAMAD_MS = 120L * 60_000L;
+    private static final long STALE_CELEBRATION_MS = 12L * 60L * 60_000L;
 
     private static void removeFiredFromPrefs(Context ctx, int notifId) {
         if (ctx == null || notifId == 0) return;
@@ -60,9 +61,11 @@ public class ClassReminderReceiver extends BroadcastReceiver {
         // پاک کردن آیتم شلیک‌شده از SharedPreferences
         removeFiredFromPrefs(context, notifId);
 
-        long maxStaleMs = ("exam".equals(kind) || "samad".equals(kind))
-                ? STALE_EXAM_SAMAD_MS
-                : STALE_CLASS_MS;
+        long maxStaleMs = "celebration".equals(kind)
+                ? STALE_CELEBRATION_MS
+                : ("exam".equals(kind) || "samad".equals(kind))
+                        ? STALE_EXAM_SAMAD_MS
+                        : STALE_CLASS_MS;
         boolean isStale = triggerAtMs > 0L && (System.currentTimeMillis() - triggerAtMs) > maxStaleMs;
 
         NotificationManager nm =
@@ -129,6 +132,10 @@ public class ClassReminderReceiver extends BroadcastReceiver {
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setContentIntent(pi);
+
+        if (url != null && url.contains("/fal")) {
+            b.addAction(0, "گرفتن فال حافظ", pi);
+        }
 
         try {
             nm.notify(notifId, b.build());

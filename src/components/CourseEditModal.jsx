@@ -26,6 +26,7 @@ import { getToneForCourse } from '../data/viewModel';
 import SarvTimePickerModal from './SarvTimePickerModal';
 import OdometerNumber from './OdometerNumber';
 import NativeCourseSelector from './NativeCourseSelector';
+import SarvSwitch from './SarvSwitch';
 
 const DAYS_OF_WEEK = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
 
@@ -659,13 +660,11 @@ export default function CourseEditModal({
                     </div>
                   </div>
 
-                  <div
-                    className={`w-11 h-6 rounded-full transition-colors relative p-0.5 shrink-0 flex items-center shadow-inner ${
-                      includeInGpa ? 'bg-primary justify-end' : 'bg-base-500/40 justify-start'
-                    }`}
-                  >
-                    <span className="w-5 h-5 rounded-full bg-white shadow-md block transition-all" />
-                  </div>
+                  <SarvSwitch
+                    checked={includeInGpa}
+                    onChange={(val) => setIncludeInGpa(val)}
+                    aria-label="محاسبه در شبیه‌ساز معدل"
+                  />
                 </div>
               )}
 

@@ -11,7 +11,7 @@ export default function CelebrationBanner() {
   const [celebration, setCelebration] = useState(null);
 
   const fireConfetti = useCallback(() => {
-    if (getAnimationLevel() === 'off') return;
+    if (getAnimationLevel() === 0) return;
     try {
       confetti({
         particleCount: 80,

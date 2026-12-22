@@ -31,7 +31,7 @@ export default function ExtensionConnectGate() {
   const [checking, setChecking] = useState(false);
   const [message, setMessage] = useState(null);
 
-  const uniList = UNIVERSITIES.filter((u) => !u.disabled);
+  const uniList = UNIVERSITIES.filter((u) => !u.disabled && u.id !== 'custom');
   const current = UNIVERSITIES.find((u) => u.id === uni) || uniList[0];
   const isDismissed = Boolean(live || profile?.isLoggedIn);
 

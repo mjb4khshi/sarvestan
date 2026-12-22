@@ -116,7 +116,9 @@ export default function SarvDatePickerModal({
   initialDate = '',
   title = 'انتخاب تاریخ',
   subtitle = 'تقویم رسمی شمسی سروستان',
-  mode = 'general', // 'exam' | 'task' | 'general'
+  mode = 'general', // 'exam' | 'task' | 'birth' | 'general'
+  zIndexClass = 'z-[1140]',
+  clearLabel = 'پاک کردن روز انتخابی (بی‌تاریخ)',
   onClose,
   onConfirm,
   onClear = null,
@@ -125,6 +127,17 @@ export default function SarvDatePickerModal({
   const tomorrow = useMemo(() => getOffsetJalali(1), []);
   const dayAfter = useMemo(() => getOffsetJalali(2), []);
   const examsList = useMemo(() => (isOpen && mode === 'exam' ? getExamsView() || [] : []), [isOpen, mode]);
+  const birthQuickYears = useMemo(
+    () => [18, 20, 22, 25, 28].map((age) => today.year - age),
+    [today.year]
+  );
+  const selectableYears = useMemo(() => {
+    const maxY = mode === 'birth' ? today.year : today.year + 5;
+    const minY = mode === 'birth' ? today.year - 90 : today.year - 15;
+    const arr = [];
+    for (let y = maxY; y >= minY; y -= 1) arr.push(y);
+    return arr;
+  }, [mode, today.year]);
 
   const [viewYear, setViewYear] = useState(today.year);
   const [viewMonth, setViewMonth] = useState(today.month);
@@ -132,16 +145,25 @@ export default function SarvDatePickerModal({
   const [selectedMonth, setSelectedMonth] = useState(today.month);
   const [selectedDay, setSelectedDay] = useState(today.day);
   const [slideDir, setSlideDir] = useState(1);
+  const [pickerView, setPickerView] = useState('days'); // 'days' | 'months' | 'years'
 
   useEffect(() => {
     if (isOpen) {
+      setPickerView('days');
       const parsed = parseJalaliString(initialDate);
       if (parsed) {
         setSelectedYear(parsed.year);
         setSelectedMonth(parsed.month);
-        setSelectedDay(parsed.day);
+        setSelectedDay(Math.min(parsed.day, getDaysInMonth(parsed.year, parsed.month)));
         setViewYear(parsed.year);
         setViewMonth(parsed.month);
+      } else if (mode === 'birth') {
+        const defaultBirthYear = today.year - 22;
+        setSelectedYear(defaultBirthYear);
+        setSelectedMonth(1);
+        setSelectedDay(1);
+        setViewYear(defaultBirthYear);
+        setViewMonth(1);
       } else {
         setSelectedYear(today.year);
         setSelectedMonth(today.month);
@@ -150,7 +172,7 @@ export default function SarvDatePickerModal({
         setViewMonth(today.month);
       }
     }
-  }, [isOpen, initialDate, today]);
+  }, [isOpen, initialDate, today, mode]);
 
   const daysInCurrentMonth = useMemo(
     () => getDaysInMonth(viewYear, viewMonth),
@@ -207,12 +229,13 @@ export default function SarvDatePickerModal({
   };
 
   const handleConfirm = () => {
+    const safeDay = Math.min(selectedDay, getDaysInMonth(selectedYear, selectedMonth));
     const mm = String(selectedMonth).padStart(2, '0');
-    const dd = String(selectedDay).padStart(2, '0');
+    const dd = String(safeDay).padStart(2, '0');
     const formatted = `${selectedYear}/${mm}/${dd}`;
     let jsDate = null;
     try {
-      jsDate = jalaliToDate(selectedYear, selectedMonth, selectedDay);
+      jsDate = jalaliToDate(selectedYear, selectedMonth, safeDay);
     } catch (_) {}
     if (!jsDate) {
       const gy = selectedYear + 621;
@@ -223,7 +246,7 @@ export default function SarvDatePickerModal({
         const cur = new Date(t);
         const parts = fmt.formatToParts(cur);
         const get = (k) => Number(parts.find((x) => x.type === k)?.value || 0);
-        if (get('year') === selectedYear && get('month') === selectedMonth && get('day') === selectedDay) {
+        if (get('year') === selectedYear && get('month') === selectedMonth && get('day') === safeDay) {
           jsDate = cur;
           break;
         }
@@ -239,11 +262,13 @@ export default function SarvDatePickerModal({
     } else if (y > viewYear || (y === viewYear && m > viewMonth)) {
       setSlideDir(1);
     }
+    const maxDay = getDaysInMonth(y, m);
     setViewYear(y);
     setViewMonth(m);
     setSelectedYear(y);
     setSelectedMonth(m);
-    setSelectedDay(d || 1);
+    setSelectedDay(Math.min(d || 1, maxDay));
+    setPickerView('days');
   };
 
   const isTodaySelected =
@@ -265,8 +290,12 @@ export default function SarvDatePickerModal({
     <AnimatePresence>
       {isOpen && (
         <div
-          className="fixed inset-0 z-[1140] flex items-center justify-center p-4 bg-black/70"
-          onClick={onClose}
+          dir="rtl"
+          className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-4 bg-black/70`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onClose();
+          }}
         >
           <motion.div
             initial={{ scale: 0.95, opacity: 0, y: 10 }}
@@ -311,25 +340,31 @@ export default function SarvDatePickerModal({
                 <ChevronRight className="w-4.5 h-4.5" />
               </button>
 
-              <div className="flex items-center gap-2 overflow-hidden min-w-[130px] justify-center">
-                <AnimatePresence mode="wait" custom={slideDir}>
-                  <motion.div
-                    key={`${viewYear}-${viewMonth}`}
-                    custom={slideDir}
-                    initial={{ opacity: 0, y: slideDir * 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -slideDir * 6 }}
-                    transition={{ duration: 0.16 }}
-                    className="flex items-center gap-2"
-                  >
-                    <span className="text-[14px] font-black text-base-content">
-                      {JALALI_MONTHS[viewMonth - 1]}
-                    </span>
-                    <span className="text-[13px] font-bold text-primary font-mono">
-                      {toFaDigits(viewYear)}
-                    </span>
-                  </motion.div>
-                </AnimatePresence>
+              <div className="flex items-center gap-1.5 overflow-hidden min-w-[140px] justify-center">
+                <button
+                  type="button"
+                  onClick={() => setPickerView((v) => (v === 'months' ? 'days' : 'months'))}
+                  className={`px-2 py-1 rounded-lg text-[13.5px] font-black transition cursor-pointer ${
+                    pickerView === 'months'
+                      ? 'bg-primary text-primary-content'
+                      : 'text-base-content hover:bg-base-500/20'
+                  }`}
+                  title="انتخاب ماه"
+                >
+                  {JALALI_MONTHS[viewMonth - 1]}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPickerView((v) => (v === 'years' ? 'days' : 'years'))}
+                  className={`px-2 py-1 rounded-lg text-[13px] font-bold font-mono transition cursor-pointer ${
+                    pickerView === 'years'
+                      ? 'bg-primary text-primary-content'
+                      : 'text-primary bg-primary-soft/50 hover:bg-primary-soft'
+                  }`}
+                  title="انتخاب سال"
+                >
+                  {toFaDigits(viewYear)}
+                </button>
               </div>
 
               <button
@@ -342,6 +377,65 @@ export default function SarvDatePickerModal({
               </button>
             </div>
 
+            {pickerView === 'months' && (
+              <div className="grid grid-cols-3 gap-1.5 min-h-[246px] content-start pt-1">
+                {JALALI_MONTHS.map((mName, idx) => {
+                  const mNum = idx + 1;
+                  const active = mNum === viewMonth;
+                  return (
+                    <button
+                      key={mName}
+                      type="button"
+                      onClick={() => {
+                        setViewMonth(mNum);
+                        setSelectedYear(viewYear);
+                        setSelectedMonth(mNum);
+                        setSelectedDay((d) => Math.min(d, getDaysInMonth(viewYear, mNum)));
+                        setPickerView('days');
+                      }}
+                      className={`h-11 rounded-xl text-[12px] font-bold transition cursor-pointer active:scale-95 ${
+                        active
+                          ? 'bg-primary text-primary-content shadow-sm'
+                          : 'bg-base-500/15 hover:bg-base-500/25 text-base-content'
+                      }`}
+                    >
+                      {mName}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {pickerView === 'years' && (
+              <div className="grid grid-cols-4 gap-1.5 max-h-[246px] overflow-y-auto pl-1 pt-1">
+                {selectableYears.map((y) => {
+                  const active = y === viewYear;
+                  return (
+                    <button
+                      key={y}
+                      type="button"
+                      onClick={() => {
+                        setViewYear(y);
+                        setSelectedYear(y);
+                        setSelectedMonth(viewMonth);
+                        setSelectedDay((d) => Math.min(d, getDaysInMonth(y, viewMonth)));
+                        setPickerView('days');
+                      }}
+                      className={`h-9 rounded-xl text-[12px] font-mono font-bold transition cursor-pointer active:scale-95 ${
+                        active
+                          ? 'bg-primary text-primary-content shadow-sm'
+                          : 'bg-base-500/15 hover:bg-base-500/25 text-base-content'
+                      }`}
+                    >
+                      {toFaDigits(y)}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {pickerView === 'days' && (
+            <>
             {/* سطر نام روزهای هفته */}
             <div className="grid grid-cols-7 gap-1 text-center">
               {WEEKDAY_NAMES.map((name, i) => (
@@ -426,10 +520,40 @@ export default function SarvDatePickerModal({
                 </motion.div>
               </AnimatePresence>
             </div>
+            </>
+            )}
 
             {/* دکمه‌های پرش سریع یا میانبرهای روزانه */}
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 pb-0.5">
-              {mode === 'exam' ? (
+              {mode === 'birth' ? (
+                <>
+                  {birthQuickYears.map((y) => (
+                    <button
+                      key={y}
+                      type="button"
+                      onClick={() => handleJumpTo(y, selectedMonth, selectedDay)}
+                      className={`px-2.5 py-1 rounded-lg text-[10.5px] font-mono font-bold whitespace-nowrap transition active:scale-95 cursor-pointer ${
+                        selectedYear === y
+                          ? 'bg-primary text-primary-content shadow-xs font-black'
+                          : 'bg-base-500/15 hover:bg-base-500/25 text-neutral hover:text-base-content'
+                      }`}
+                    >
+                      {toFaDigits(y)}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setPickerView((v) => (v === 'years' ? 'days' : 'years'))}
+                    className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold whitespace-nowrap transition active:scale-95 cursor-pointer ${
+                      pickerView === 'years'
+                        ? 'bg-primary/20 text-primary border border-primary/30'
+                        : 'bg-base-500/15 hover:bg-base-500/25 text-neutral'
+                    }`}
+                  >
+                    سایر سال‌ها
+                  </button>
+                </>
+              ) : mode === 'exam' ? (
                 <>
                   <button
                     type="button"
@@ -531,7 +655,7 @@ export default function SarvDatePickerModal({
                 onClick={onClear}
                 className="w-full py-2 rounded-xl bg-danger-soft/60 hover:bg-danger-soft text-danger text-[11.5px] font-bold transition active:scale-95 cursor-pointer"
               >
-                پاک کردن روز انتخابی (بی‌تاریخ)
+                {clearLabel}
               </button>
             )}
 

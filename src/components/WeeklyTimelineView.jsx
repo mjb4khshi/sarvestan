@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { MapPin, Clock, CalendarDays } from 'lucide-react';
 import { toFaDigits } from '../utils/faDigits';
 import { formatRoomTag } from '../utils/roomUtils';
-import { getToneForCourse } from '../data/viewModel';
+import { getToneForCourse, getLunchBreakLabel } from '../data/viewModel';
 import { getSelectedUniversity, getUniversityName } from '../services/behestan/session';
 
 const DAY_ORDER = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
@@ -272,7 +272,7 @@ export default function WeeklyTimelineView({ courses = [], onCourseClick }) {
 
       {/* نوار پایین جدول — دقیقا مشابه جدول سنتی ماتریس */}
       <div className="p-3 flex items-center justify-between text-[11px] text-neutral border-t border-base-500/25 bg-base-500/5">
-        <span>ساعت نماز و ناهار: {toFaDigits('۱۲:۳۰')} تا {toFaDigits('۱۳:۳۰')}</span>
+        <span>ساعت نماز و ناهار: {toFaDigits(getLunchBreakLabel().start)} تا {toFaDigits(getLunchBreakLabel().end)}</span>
         <span className="text-primary font-bold">{getUniversityName(getSelectedUniversity())}</span>
       </div>
     </div>

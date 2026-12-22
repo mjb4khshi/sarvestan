@@ -257,7 +257,9 @@ public class SsoLoginPlugin extends Plugin {
         if ("ut".equalsIgnoreCase(uniId)) {
             loginUt(call, username, password);
         } else if ("aut".equalsIgnoreCase(uniId)) {
-            loginAut(call, username, password);
+            loginCasBehestan(call, username, password, "aut", "https://accounts.aut.ac.ir", "https://portal.aut.ac.ir", "101", "دانشگاه صنعتی امیرکبیر");
+        } else if ("iut".equalsIgnoreCase(uniId)) {
+            loginCasBehestan(call, username, password, "iut", "https://webauth.iut.ac.ir", "https://behestan.iut.ac.ir", "102", "دانشگاه صنعتی اصفهان");
         } else {
             loginKntu(call, username, password);
         }
@@ -967,23 +969,51 @@ public class SsoLoginPlugin extends Plugin {
         }).start();
     }
 
-    private void loginAut(PluginCall call, String username, String password) {
+    private void loginCasBehestan(
+            PluginCall call,
+            String username,
+            String password,
+            String uniId,
+            String casBase,
+            String behestanOrigin,
+            String rsc,
+            String uniLabel) {
         new Thread(() -> {
             try {
                 Map<String, String> cookies = new LinkedHashMap<>();
-                String entryUrl = "https://accounts.aut.ac.ir/cas/login?service=https%3A%2F%2Fportal.aut.ac.ir%2Findex.html%3Fsso%3D101";
+                String serviceUrl = behestanOrigin + "/index.html?sso=" + rsc;
+                String entryUrl = casBase + "/cas/login?service=" + URLEncoder.encode(serviceUrl, "UTF-8");
                 HttpResult page1 = executeHttp(entryUrl, "GET", null, null, null, cookies);
 
+                String body1 = page1.body != null ? page1.body : "";
                 Pattern execPat = Pattern.compile("name=[\"']execution[\"']\\s+value=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
-                Matcher execMat = execPat.matcher(page1.body != null ? page1.body : "");
+                Matcher execMat = execPat.matcher(body1);
                 String execution = "";
                 if (execMat.find()) {
                     execution = execMat.group(1);
                 } else {
                     Pattern execPat2 = Pattern.compile("value=[\"']([^\"']+)[\"']\\s+name=[\"']execution[\"']", Pattern.CASE_INSENSITIVE);
-                    Matcher execMat2 = execPat2.matcher(page1.body != null ? page1.body : "");
+                    Matcher execMat2 = execPat2.matcher(body1);
                     if (execMat2.find()) {
                         execution = execMat2.group(1);
+                    }
+                }
+                if (execution.isEmpty()) {
+                    JSObject ret = new JSObject();
+                    ret.put("ok", false);
+                    ret.put("error", "فرم ورود احراز هویت مرکزی " + uniLabel + " بارگذاری نشد.");
+                    call.resolve(ret);
+                    return;
+                }
+
+                String postUrl = casBase + "/cas/login";
+                Matcher actionMat = Pattern.compile("<form[^>]+action=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(body1);
+                if (actionMat.find()) {
+                    String rawAction = decodeHtml(actionMat.group(1).trim());
+                    if (!rawAction.isEmpty()) {
+                        try {
+                            postUrl = new URL(new URL(entryUrl), rawAction).toString();
+                        } catch (Exception ignore) {}
                     }
                 }
 
@@ -994,7 +1024,7 @@ public class SsoLoginPlugin extends Plugin {
                 formBody.append("&_eventId=").append(URLEncoder.encode("submit", "UTF-8"));
                 formBody.append("&geolocation=");
 
-                HttpResult loginRes = executeHttp("https://accounts.aut.ac.ir/cas/login", "POST", formBody.toString(), "application/x-www-form-urlencoded", entryUrl, cookies);
+                HttpResult loginRes = executeHttp(postUrl, "POST", formBody.toString(), "application/x-www-form-urlencoded", entryUrl, cookies);
 
                 String ticket = null;
                 if (loginRes.location != null) {
@@ -1011,7 +1041,8 @@ public class SsoLoginPlugin extends Plugin {
                     Matcher am = alertPat.matcher(loginRes.body != null ? loginRes.body : "");
                     String errMsg = "نام کاربری یا رمز عبور اشتباه است.";
                     if (am.find()) {
-                        errMsg = am.group(1).replaceAll("<[^>]+>", "").trim();
+                        String candidate = am.group(1).replaceAll("<[^>]+>", "").trim();
+                        if (!candidate.isEmpty()) errMsg = candidate;
                     }
                     JSObject ret = new JSObject();
                     ret.put("ok", false);
@@ -1021,15 +1052,26 @@ public class SsoLoginPlugin extends Plugin {
                     return;
                 }
 
-                // Step 4: گرم کردن نشست وب بهستان (loginapi act 00)
+                // گرم کردن نشست وب بهستان (loginapi act 00)
                 try {
-                    executeHttp("https://portal.aut.ac.ir/frm/loginapi/loginapi.svc/", "POST", "{\"r\":{},\"rp\":{},\"act\":\"00\"}", "application/json", "https://portal.aut.ac.ir/browser/fa/", cookies);
+                    executeHttp(behestanOrigin + "/frm/loginapi/loginapi.svc/", "POST", "{\"r\":{},\"rp\":{},\"act\":\"00\"}", "application/json", behestanOrigin + "/browser/fa/", cookies);
                 } catch (Exception ignore) {}
 
-                // Step 5: تبادل بلیط در سامانه بهستان امیرکبیر
-                String verifyUrl = "https://portal.aut.ac.ir/frmc/Authentication/CAS/";
-                String verifyBody = "{\"act\":\"09\",\"r\":{\"code\":\"\",\"ticket\":\"" + ticket + "\",\"l\":\"\",\"p\":\"\",\"d\":\"0\",\"c\":\"\",\"rsc\":\"101\"},\"rp\":{}}";
-                HttpResult verifyRes = executeHttp(verifyUrl, "POST", verifyBody, "application/json", "https://portal.aut.ac.ir/browser/fa/?sso=101&ticket=" + URLEncoder.encode(ticket, "UTF-8"), cookies);
+                // تبادل بلیط در سامانه بهستان
+                String verifyUrl = behestanOrigin + "/frmc/Authentication/CAS/";
+                JSONObject verifyR = new JSONObject();
+                verifyR.put("code", "");
+                verifyR.put("ticket", ticket);
+                verifyR.put("l", "");
+                verifyR.put("p", "");
+                verifyR.put("d", "0");
+                verifyR.put("c", "");
+                verifyR.put("rsc", rsc);
+                JSONObject verifyReq = new JSONObject();
+                verifyReq.put("act", "09");
+                verifyReq.put("r", verifyR);
+                verifyReq.put("rp", new JSONObject());
+                HttpResult verifyRes = executeHttp(verifyUrl, "POST", verifyReq.toString(), "application/json", behestanOrigin + "/browser/fa/?sso=" + rsc + "&ticket=" + URLEncoder.encode(ticket, "UTF-8"), cookies);
 
                 JSONObject verifyJson = new JSONObject(verifyRes.body);
                 String sid = verifyJson.optJSONObject("oaut") != null && verifyJson.getJSONObject("oaut").optJSONObject("rp") != null
@@ -1040,20 +1082,34 @@ public class SsoLoginPlugin extends Plugin {
                 if (sid.isEmpty() || behestanTicket.isEmpty()) {
                     JSObject ret = new JSObject();
                     ret.put("ok", false);
-                    ret.put("error", "نشست از سامانه بهستان امیرکبیر دریافت نشد");
+                    ret.put("error", "نشست از سامانه بهستان " + uniLabel + " دریافت نشد");
                     call.resolve(ret);
                     return;
                 }
 
-                // Step 6: فعال‌سازی نشست کاری + دریافت شماره دانشجویی
+                // فعال‌سازی نشست کاری + دریافت شماره دانشجویی
                 String currentTicket = behestanTicket;
                 String resolvedStudentId = username;
                 String resolvedUserId = null;
                 try {
-                    String navBody = "{\"r\":{\"fid\":\"11130\",\"ft\":\"0\",\"subfrm\":\"\"},\"act\":\"nav\",\"rp\":{\"sp\":\"{\\\"BrnNo\\\":\\\"0\\\",\\\"BrnLimit\\\":\\\"0\\\",\\\"UsrType\\\":\\\"0\\\",\\\"TrmType\\\":\\\"2\\\"}\",\"loc\":\"fa\",\"ut\":\"0\",\"b\":\"0\",\"sid\":\"" + sid + "\"},\"t\":" + JSONObject.quote(currentTicket) + "}";
-                    HttpResult navRes = executeHttp("https://portal.aut.ac.ir/frm/sys/sys.svc/", "POST", navBody, "application/json", "https://portal.aut.ac.ir/browser/fa/", cookies);
+                    JSONObject navR = new JSONObject();
+                    navR.put("fid", "11130");
+                    navR.put("ft", "0");
+                    navR.put("subfrm", "");
+                    JSONObject navRp = new JSONObject();
+                    navRp.put("sp", "{\"BrnNo\":\"0\",\"BrnLimit\":\"0\",\"UsrType\":\"0\",\"TrmType\":\"2\"}");
+                    navRp.put("loc", "fa");
+                    navRp.put("ut", "0");
+                    navRp.put("b", "0");
+                    navRp.put("sid", sid);
+                    JSONObject navReq = new JSONObject();
+                    navReq.put("r", navR);
+                    navReq.put("act", "nav");
+                    navReq.put("rp", navRp);
+                    navReq.put("t", currentTicket);
+                    HttpResult navRes = executeHttp(behestanOrigin + "/frm/sys/sys.svc/", "POST", navReq.toString(), "application/json", behestanOrigin + "/browser/fa/", cookies);
                     JSONObject navJson = new JSONObject(navRes.body);
-                    if (navJson.has("t")) currentTicket = navJson.getString("t");
+                    if (navJson.has("t") && !navJson.isNull("t")) currentTicket = navJson.getString("t");
                     JSONObject outpar = navJson.optJSONObject("outpar");
                     if (outpar != null) {
                         if (outpar.has("std") && !outpar.isNull("std")) resolvedStudentId = outpar.getString("std");
@@ -1063,9 +1119,10 @@ public class SsoLoginPlugin extends Plugin {
 
                 StringBuilder cookieHeader = new StringBuilder();
                 for (Map.Entry<String, String> entry : cookies.entrySet()) {
-                    if (entry.getKey().toLowerCase().contains("sso")) continue;
+                    String k = entry.getKey();
+                    if (k.toLowerCase().contains("sso") || "TGC".equals(k) || "JSESSIONID".equals(k)) continue;
                     if (cookieHeader.length() > 0) cookieHeader.append("; ");
-                    cookieHeader.append(entry.getKey()).append("=").append(entry.getValue());
+                    cookieHeader.append(k).append("=").append(entry.getValue());
                 }
                 if (!cookieHeader.toString().contains("ASP.NET_SessionId=")) {
                     if (cookieHeader.length() > 0) cookieHeader.append("; ");
@@ -1078,13 +1135,13 @@ public class SsoLoginPlugin extends Plugin {
                 ret.put("ticket", currentTicket);
                 ret.put("studentId", resolvedStudentId);
                 if (resolvedUserId != null) ret.put("userId", resolvedUserId);
-                ret.put("university", "aut");
+                ret.put("university", uniId);
                 ret.put("cookies", cookieHeader.toString());
                 ret.put("source", "native_java");
                 call.resolve(ret);
             } catch (Exception ex) {
-                Log.e(TAG, "AUT login error", ex);
-                call.reject("خطا در احراز هویت دانشگاه صنعتی امیرکبیر: " + ex.getMessage());
+                Log.e(TAG, uniId + " login error", ex);
+                call.reject("خطا در احراز هویت " + uniLabel + ": " + ex.getMessage());
             }
         }).start();
     }

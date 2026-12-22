@@ -6,6 +6,12 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+import java.io.IOException;
+import java.net.CookieHandler;
+import java.net.URI;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 
 import androidx.annotation.NonNull;
 
@@ -36,6 +42,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SarvestanInstallerPlugin.class);
         registerPlugin(SarvestanSecureStoragePlugin.class);
         super.onCreate(savedInstanceState);
+        installIustCookieBypass();
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
             webView.addJavascriptInterface(new Object() {
@@ -59,6 +66,35 @@ public class MainActivity extends BridgeActivity {
         }
         SarvestanIconPlugin.syncShortcuts(this, null);
         handleShortcutIntent(getIntent());
+    }
+
+    /**
+     * گلستان علم و صنعت کوکی‌ها را خودش در جاوااسکریپت مدیریت می‌کند (SavAut → ft/f/seq/ctck).
+     * CookieHandler کپکیتور هدر Cookie دستی را با کوکی‌های WebView جایگزین می‌کرد و نشست خراب می‌شد؛
+     * برای این دامنه فقط هدر دستی ارسال شود.
+     */
+    private void installIustCookieBypass() {
+        try {
+            final CookieHandler original = CookieHandler.getDefault();
+            CookieHandler.setDefault(new CookieHandler() {
+                private boolean isIust(URI uri) {
+                    String host = uri == null ? null : uri.getHost();
+                    return host != null && host.endsWith("iust.ac.ir");
+                }
+
+                @Override
+                public Map<String, List<String>> get(URI uri, Map<String, List<String>> requestHeaders) throws IOException {
+                    if (isIust(uri) || original == null) return Collections.emptyMap();
+                    return original.get(uri, requestHeaders);
+                }
+
+                @Override
+                public void put(URI uri, Map<String, List<String>> responseHeaders) throws IOException {
+                    if (isIust(uri) || original == null) return;
+                    original.put(uri, responseHeaders);
+                }
+            });
+        } catch (Exception ignored) {}
     }
 
     @Override

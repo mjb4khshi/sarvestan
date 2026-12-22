@@ -216,13 +216,35 @@
   @media (min-width: 768px) {
     .mobile-shell { width: min(100%, 560px); }
   }
-  /* دسکتاپ با سایدبار: شل به‌صورت آیتم فِلکس فضای باقی را می‌گیرد — بدون سرریز و فشرده‌شدگی */
+  /* دسکتاپ با سایدبار: فضای کاری کامل ویندوز بدون محدودیت عرض موبایل */
   @media (min-width: 1024px) {
     .mobile-shell {
-      width: auto;
+      width: 100%;
       flex: 1 1 auto;
       min-width: 0;
-      max-width: 1080px;
+      max-width: 1380px;
+      min-height: 0;
+    }
+    .mobile-pad-bottom {
+      padding-bottom: 28px;
+    }
+  }
+
+  /* اسکرول‌بار باریک و مدرن هم‌رنگ تم برای دسکتاپ ویندوز */
+  @media (min-width: 1024px) {
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: color-mix(in oklab, var(--theme-color-neutral, #64748b) 30%, transparent);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: color-mix(in oklab, var(--theme-color-primary, #10b981) 55%, transparent);
     }
   }
 

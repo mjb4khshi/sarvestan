@@ -30,15 +30,12 @@ import {
   parseReport428Exams,
 } from './parsers';
 import { parseXmlGridRows, parseReport272Curriculum, cleanReportHtml } from './sharedReportParsers';
+import { getNativeHttp, isTauriDesktop } from './nativeHttp';
 
 const DEBUG_KEY = 'sarvestan_iust_debug';
 
 function nativeHttp() {
-  try {
-    const C = globalThis.Capacitor;
-    if (C?.isNativePlatform?.() && C?.Plugins?.CapacitorHttp) return C.Plugins.CapacitorHttp;
-  } catch {}
-  return null;
+  return getNativeHttp();
 }
 
 const FORM_PAGES = {
@@ -100,21 +97,62 @@ function jarOf() {
   return String(snap?.cookies || '');
 }
 
+function getHeaderCI(headers, name) {
+  if (!headers || typeof headers !== 'object') return '';
+  const target = String(name || '').toLowerCase();
+  for (const [k, v] of Object.entries(headers)) {
+    if (String(k).toLowerCase() === target && v != null) return String(v);
+  }
+  return '';
+}
+
 function mergeJar(base, rawSetCookie) {
   const jar = new Map();
-  const pairs = String(rawSetCookie || '')
-    .split(/,(?=\s*[A-Za-z0-9_.-]+=)/)
-    .map((s) => String(s).split(';')[0].trim())
-    .filter((s) => s.includes('='));
-  for (const p of [...String(base || '').split(';'), ...pairs]) {
+  for (const p of String(base || '').split(';')) {
     const s = p.trim();
     const i = s.indexOf('=');
-    if (i > 0) jar.set(s.slice(0, i), s.slice(i + 1));
+    if (i > 0) jar.set(s.slice(0, i).trim(), s.slice(i + 1));
+  }
+  const entries = Array.isArray(rawSetCookie)
+    ? rawSetCookie
+    : String(rawSetCookie || '').split(/,(?=\s*[A-Za-z0-9_.-]+=)/);
+  for (const raw of entries) {
+    const parts = String(raw || '').split(';').map((x) => x.trim()).filter(Boolean);
+    if (!parts.length) continue;
+    const eq = parts[0].indexOf('=');
+    if (eq <= 0) continue;
+    const key = parts[0].slice(0, eq).trim();
+    const val = parts[0].slice(eq + 1);
+    const expired = parts.slice(1).some((attr) => {
+      if (/^max-age\s*=\s*0\b/i.test(attr)) return true;
+      const em = attr.match(/^expires\s*=\s*(.+)$/i);
+      if (em) {
+        const ts = Date.parse(em[1]);
+        if (!Number.isNaN(ts) && ts <= Date.now()) return true;
+      }
+      return false;
+    });
+    if (expired) {
+      jar.delete(key);
+    } else {
+      jar.set(key, val);
+    }
   }
   return [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
 }
 
+function cookiePresenceFlags(jar) {
+  const keys = ['ASP.NET_SessionId', 'u', 'lt', 'su', 'ft', 'f', 'seq'];
+  return keys
+    .map((k) => {
+      const m = String(jar || '').match(new RegExp(`(?:^|;\\s*)${k.replace(/\./g, '\\.')}=([^;]*)`, 'i'));
+      return `${k === 'ASP.NET_SessionId' ? 'sid' : k}:${m && m[1].trim() !== '' ? 1 : 0}`;
+    })
+    .join(',');
+}
+
 let lastJar = '';
+let lastHopInfo = '';
 
 /**
  * گلستان ۱.۰ کوکی‌های نشست و فرم فعال را با SavAut در کلاینت می‌نویسد:
@@ -205,31 +243,56 @@ export async function g1Fetch(fullPath, { method = 'GET', body = null, referer =
   const ref = referer || `${origin}/_Templates/Commander.htm`;
 
   if (http) {
-    const opts = {
-      url: `${origin}${fullPath}`,
-      method,
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'fa-IR,fa;q=0.9,en;q=0.8',
-        Referer: ref,
-        Cookie: jar,
-        ...(method === 'POST' ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
-      },
-      connectTimeout: 20000,
-      readTimeout: 30000,
-    };
-    if (method === 'POST') opts.data = body;
-    const res = await http.request(opts);
-    const sc = res.headers?.['set-cookie'] || res.headers?.['Set-Cookie'] || '';
-    let jarNext = sc ? mergeJar(jar, sc) : jar;
-    const textOut = typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? '');
-    jarNext = applySavAutCookies(textOut, jarNext);
+    let curUrl = `${origin}${fullPath}`;
+    let curMethod = method;
+    let curBody = body;
+    let curJar = jar;
+    let res = null;
+
+    let trace = '';
+    for (let hop = 0; hop < 5; hop++) {
+      const opts = {
+        url: curUrl,
+        method: curMethod,
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'fa-IR,fa;q=0.9,en;q=0.8',
+          Referer: ref,
+          Cookie: curJar,
+          ...(curMethod === 'POST' ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
+        },
+        disableRedirects: true,
+        shouldEncodeUrlParams: false,
+        connectTimeout: 20000,
+        readTimeout: 30000,
+      };
+      if (curMethod === 'POST') opts.data = curBody;
+      res = await http.request(opts);
+      trace += `${res.status}>`;
+      const sc = getHeaderCI(res.headers, 'set-cookie');
+      if (sc) curJar = mergeJar(curJar, sc);
+
+      const loc = getHeaderCI(res.headers, 'location');
+      if (res.status >= 300 && res.status < 400 && loc) {
+        curUrl = /^https?:/i.test(loc)
+          ? loc
+          : `${origin}${loc.startsWith('/') ? '' : '/'}${loc}`;
+        curMethod = 'GET';
+        curBody = null;
+        continue;
+      }
+      break;
+    }
+
+    const textOut = typeof res?.data === 'string' ? res.data : JSON.stringify(res?.data ?? '');
+    lastHopInfo = `${trace}h:${res?.status}/${textOut.length} ${String(curUrl).replace(origin, '').split('?')[0].slice(-34)} ${cookiePresenceFlags(curJar)}`;
+    let jarNext = applySavAutCookies(textOut, curJar);
     persistJar(jarNext);
     const sessionErr = checkGolestanSessionError(textOut);
     if (sessionErr) throw new Error(sessionErr);
-    if (res.status >= 400) {
+    if ((res?.status || 0) >= 400) {
       throw new Error(`HTTP ${res.status}: گلستان علم و صنعت`);
     }
     return textOut;
@@ -450,12 +513,13 @@ export function pagePath(datPath, fid, tck, extra = '') {
   const rnd = Math.random();
   const lastm = formLastm(fid);
   const safeTck = tck || rawTicket() || '';
-  return `${datPath}?r=${rnd}&fid=${encodeURIComponent(fid)}&b=0&l=0&tck=${safeTck}${extra}&&lastm=${lastm}`;
+  const bl = fid === '0;11130' ? 'b=&l=' : 'b=0&l=0';
+  return `${datPath}?r=${rnd}&fid=${fid}&${bl}&tck=${safeTck}${extra}&&lastm=${lastm}`;
 }
 
 function debugPush(entry) {
   try {
-    if (globalThis.Capacitor?.isNativePlatform?.()) return;
+    if (globalThis.Capacitor?.isNativePlatform?.() || isTauriDesktop()) return;
     const list = JSON.parse(localStorage.getItem(DEBUG_KEY) || '[]');
     list.unshift({ ...entry, at: Date.now(), html: String(entry.html || '').slice(0, 60000) });
     localStorage.setItem(DEBUG_KEY, JSON.stringify(list.slice(0, 10)));
@@ -489,28 +553,24 @@ export async function openForm(fid, { referer = '', init = true } = {}) {
   const dat = formPagePath(fid);
   const ref = referer || `${origin}/_Templates/Commander.htm`;
 
-  const navRnd = Math.random();
-  const navUrl = tck
-    ? `/forms/f0240_process_authnav/nav.aspx?r=${navRnd}&fid=${fid}&b=0&l=0&tck=${tck}`
-    : pagePath(dat, fid, tck);
-
-  let html = await g1Fetch(navUrl, { method: 'GET', referer: ref });
+  const reqPath = pagePath(dat, fid, tck);
+  let html = await g1Fetch(reqPath, { method: 'GET', referer: ref });
   let page = parseWebForm(html);
 
-  // فال‌بک: اگر به هر دلیلی nav.aspx بدنهٔ فرم برنگرداند، مسیر مستقیم _Dat.aspx را امتحان کن
+  // فال‌بک: اگر بدنهٔ فرم برنگشت، یک بار دیگر مسیر مستقیم _Dat.aspx را امتحان کن
   if (!page.vs && !page.xmlDat) {
     const fallbackUrl = pagePath(dat, fid, page.ticket || rawTicket());
     html = await g1Fetch(fallbackUrl, { method: 'GET', referer: ref });
     page = parseWebForm(html);
   }
 
-  debugPush({ fid, url: navUrl, html, stage: 'open' });
+  debugPush({ fid, url: reqPath, html, stage: 'open' });
 
   const resolvedUrl = resolveFormAction(dat, page.formAction) || pagePath(dat, fid, page.ticket || tck);
   if (page.ticket) saveManualSession({ ticket: page.ticket });
 
   if (!page.vs && !page.xmlDat) {
-    throw new Error('صفحهٔ فرم گلستان بازگشت نشد (VIEWSTATE خالی) — نشست منقضی است');
+    throw new Error(`صفحهٔ فرم گلستان بازگشت نشد (VIEWSTATE خالی) — نشست منقضی است [${lastHopInfo}]`);
   }
 
   const state = {

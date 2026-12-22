@@ -599,8 +599,11 @@ function buildViewModel() {
   const currentTranscript = (snap.transcripts || []).find((t) => String(t.termId) === String(currentTerm));
   const transcriptUnits = parseNum(currentTranscript?.registeredUnits) || 0;
 
-  // استخراج واحد از متادیتای گزارش ۷۸ یا پروفایل
-  const profileUnits = parseNum(profile.enrolledUnits) || parseNum(profile.totalUnits) || 0;
+  // استخراج واحد از متادیتای گزارش ۷۸ یا پروفایل (در پروفایل آزاد، totalUnits کل دوره است نه واحد اخذشده ترم!)
+  const profileUnits =
+    parseNum(profile.enrolledUnits) ||
+    (profile.isManualProfile ? 0 : parseNum(profile.totalUnits)) ||
+    0;
 
   // واحدهای ثبت‌شده در snap.courses برای ترم جاری
   const currentCourses = (snap.courses || []).filter((c) => {
@@ -731,8 +734,9 @@ function courseState(c, activeTermId = estimateCurrentBehestanTermId()) {
   if (/انتظار|ليست\s*انتظار|لیست\s*انتظار/i.test(`${st} ${reg} ${rt}`)) return 'waitlist';
   const g = parseNum(c.grade);
   if (g !== null && g >= 10) return 'passed';
-  if (/نپذیرفته|مشروط/i.test(st)) return 'failed';
+  if (/نپذیرفته|مشروط|مردود/i.test(st) || reg === 'failed') return 'failed';
   if (g !== null && g > 0) return 'failed';
+  if (reg === 'passed' || c.passed === true || /قبول|گذرانده/i.test(st)) return 'passed';
   // روی برنامهٔ ثبت‌نام یا برچسب ثبت‌شده → در حال اخذ
   if (c.onSchedule || c.isRegistration || reg === 'registered') return 'enrolled';
   // ترم جاری بدون نمره و بدون وضعیت — enrolled
@@ -907,8 +911,10 @@ function buildTermsFromLive(snap) {
     const tr = transMap.get(String(tid));
     const scored = list.filter((c) => {
       const st = courseState(c);
-      return st === 'passed' || (c.grade && c.grade !== 'ـ' && c.grade !== '-');
+      if (st === 'dropped' || st === 'waitlist') return false;
+      return parseNum(c.grade) !== null;
     });
+    const passedList = list.filter((c) => courseState(c) === 'passed');
     const gpa =
       tr?.termGpa && tr.termGpa !== 'ـ'
         ? tr.termGpa
@@ -922,7 +928,7 @@ function buildTermsFromLive(snap) {
     const passedUnits =
       tr?.passedUnits != null
         ? tr.passedUnits
-        : scored.reduce((s, c) => s + (c.units || 0), 0);
+        : passedList.reduce((s, c) => s + (c.units || 0), 0);
 
     const calculatedTotal = list
       .filter((c) => courseState(c) !== 'dropped' && courseState(c) !== 'waitlist')
@@ -1001,6 +1007,8 @@ function buildTermsFromLive(snap) {
 
         return {
           id: uniqueId,
+          rawId: c.id || '',
+          rawCode: c.code || '',
           code: c.code ? faDigits(c.code) : String(i + 1),
           course: c.name,
           unit: c.units || (isProjectCourse(c.name) ? 3 : isInternshipCourse(c.name) ? 2 : 0),
@@ -1083,6 +1091,22 @@ const CANONICAL_SLOTS_AUT = [
   { id: 'evening', start: 1080, end: 1170, label: '۱۸:۰۰ – ۱۹:۳۰', optional: true },
 ];
 
+// دانشگاه شاهد: پنج بازهٔ اختصاصی دوساعته — ۰۸:۰۰ تا ۱۹:۰۰ با تنفس نماز و ناهار ۱۲:۰۰ تا ۱۳:۰۰
+const CANONICAL_SLOTS_SHAHED = [
+  { id: 'slot-1', start: 480, end: 600, label: '۰۸:۰۰ – ۱۰:۰۰', optional: false },
+  { id: 'slot-2', start: 600, end: 720, label: '۱۰:۰۰ – ۱۲:۰۰', optional: false },
+  { id: 'slot-3', start: 780, end: 900, label: '۱۳:۰۰ – ۱۵:۰۰', optional: false },
+  { id: 'slot-4', start: 900, end: 1020, label: '۱۵:۰۰ – ۱۷:۰۰', optional: false },
+  { id: 'slot-5', start: 1020, end: 1140, label: '۱۷:۰۰ – ۱۹:۰۰', optional: false },
+];
+
+// ساعت تنفس نماز و ناهار به تفکیک دانشگاه
+export function getLunchBreakLabel() {
+  const uni = getSelectedUniversity();
+  if (uni === 'shahed') return { start: '۱۲:۰۰', end: '۱۳:۰۰' };
+  return { start: '۱۲:۳۰', end: '۱۳:۳۰' };
+}
+
 export function getScheduleMatrix() {
   if (!hasLiveData()) return EMPTY_MATRIX;
   const snap = getSnapshot();
@@ -1112,8 +1136,9 @@ export function getScheduleMatrix() {
     const sm = r.start % 60;
     return sm === 45 || sm === 15;
   });
-  const isAut = selectedUni === 'aut' || hasAutPattern;
-  const canonicalDefs = isAut ? CANONICAL_SLOTS_AUT : CANONICAL_SLOTS_KNTU;
+  const isShahed = selectedUni === 'shahed';
+  const isAut = !isShahed && (selectedUni === 'aut' || hasAutPattern);
+  const canonicalDefs = isShahed ? CANONICAL_SLOTS_SHAHED : isAut ? CANONICAL_SLOTS_AUT : CANONICAL_SLOTS_KNTU;
 
   const isEarlyActive = allSlotRanges.some(
     (r) => r.start < (isAut ? 465 : 450) && rangeOverlap(r.start, r.end, 420, 510) >= 30,

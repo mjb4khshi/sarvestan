@@ -442,6 +442,8 @@ export async function fetchCurriculumStats() {
 export const UNIVERSITY_CURRICULUM_REPORTS = {
   kntu: { curriculumForm: '284', curriculumBmv: '<Root/>', prereqForm: null },
   aut: { curriculumForm: '284', curriculumBmv: '<Root/>', prereqForm: null },
+  iut: { curriculumForm: '284', curriculumBmv: '<Root/>', prereqForm: null },
+  shahed: { curriculumForm: '284', curriculumBmv: '<Root/>', prereqForm: null },
   sbu: {
     curriculumForm: '272',
     curriculumBmv: '<Root><N id="2" ft="7" fs="0" M="0" F="0"/><N id="4" ft="7" fs="0" M="0" F="0"/><N id="6" ft="7" fs="0" M="0" F="0"/><N id="8" ft="7" fs="0" M="2" F="2"/><N id="20" ft="7" fs="0" M="2" F="2"/><N id="25" ft="7" fs="0" M="2" F="2"/><N id="30" ft="7" fs="0" M="1" F="1"/><N id="40" ft="7" fs="0"/><N id="41" ft="7" fs="0"/><N id="42" ft="7" fs="0"/></Root>',
@@ -487,7 +489,7 @@ export async function fetchViewReport(formCode, termOrOptions, extraOptions = {}
 
   // توالی MultiFilter (c:110001) و Sort (c:110067): اجباری روی 107 (همه دانشگاه‌ها) و گزارش‌های SBU/AUT/UT
   const currentUni = getSelectedUniversity();
-  if (forceMultiFilterSort || currentUni === 'sbu' || currentUni === 'aut' || currentUni === 'ut') {
+  if (forceMultiFilterSort || currentUni === 'sbu' || currentUni === 'aut' || currentUni === 'ut' || currentUni === 'iut' || currentUni === 'shahed') {
     const filterRp = (c) => ({
       ft: '1',
       f: String(formCode),

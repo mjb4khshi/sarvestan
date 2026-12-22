@@ -217,6 +217,7 @@ export async function g1Fetch(fullPath, { method = 'GET', body = null, referer =
         Cookie: jar,
         ...(method === 'POST' ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
       },
+      shouldEncodeUrlParams: false,
       connectTimeout: 20000,
       readTimeout: 30000,
     };

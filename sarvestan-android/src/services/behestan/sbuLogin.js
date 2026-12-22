@@ -6,15 +6,10 @@
  */
 
 import { getUniversityOrigin } from './session';
+import { getNativeHttp } from './nativeHttp';
 
 function getCapacitorHttp() {
-  try {
-    const C = globalThis.Capacitor;
-    if (C?.isNativePlatform?.() && C?.Plugins?.CapacitorHttp) {
-      return C.Plugins.CapacitorHttp;
-    }
-  } catch {}
-  return null;
+  return getNativeHttp();
 }
 
 /** استخراج تمیز شناسه ASP.NET_SessionId بدون پارامترهای اضافه */
@@ -24,17 +19,73 @@ function extractSessionCookie(setCookie) {
   return m ? m[0] : '';
 }
 
-/** ادغام Set-Cookie پاسخ در هدر Cookie (مرورگرگونه: جایگزینی هم‌نام) */
+/** خواندن هدر به‌صورت حساس‌نبودن به حروف بزرگ/کوچک */
+function getHeaderCI(headers, name) {
+  if (!headers || typeof headers !== 'object') return '';
+  const target = String(name || '').toLowerCase();
+  for (const [k, v] of Object.entries(headers)) {
+    if (String(k).toLowerCase() === target && v != null) return String(v);
+  }
+  return '';
+}
+
+/** اسکیپ امن کاراکترهای خاص XML در ویژگی‌های TxtMiddle */
+function xmlAttr(v) {
+  return String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** ادغام Set-Cookie پاسخ در هدر Cookie (مرورگرگونه: جایگزینی هم‌نام و حذف کوکی‌های منقضی‌شده) */
 function mergeCookieHeader(base, rawSetCookie) {
   const jar = new Map();
-  const pairs = String(rawSetCookie || '')
-    .split(/,(?=\s*[A-Za-z0-9_.-]+=)/)
-    .map((s) => String(s).split(';')[0].trim())
-    .filter((s) => s.includes('='));
-  for (const p of [...String(base || '').split(';'), ...pairs]) {
+  for (const p of String(base || '').split(';')) {
     const s = p.trim();
     const i = s.indexOf('=');
-    if (i > 0) jar.set(s.slice(0, i), s.slice(i + 1));
+    if (i > 0) jar.set(s.slice(0, i).trim(), s.slice(i + 1));
+  }
+  const entries = Array.isArray(rawSetCookie)
+    ? rawSetCookie
+    : String(rawSetCookie || '').split(/,(?=\s*[A-Za-z0-9_.-]+=)/);
+  for (const raw of entries) {
+    const parts = String(raw || '').split(';').map((x) => x.trim()).filter(Boolean);
+    if (!parts.length) continue;
+    const eq = parts[0].indexOf('=');
+    if (eq <= 0) continue;
+    const key = parts[0].slice(0, eq).trim();
+    const val = parts[0].slice(eq + 1);
+    const expired = parts.slice(1).some((attr) => {
+      if (/^max-age\s*=\s*0\b/i.test(attr)) return true;
+      const em = attr.match(/^expires\s*=\s*(.+)$/i);
+      if (em) {
+        const ts = Date.parse(em[1]);
+        if (!Number.isNaN(ts) && ts <= Date.now()) return true;
+      }
+      return false;
+    });
+    if (expired) {
+      jar.delete(key);
+    } else {
+      jar.set(key, val);
+    }
+  }
+  return [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
+}
+
+/** نوشتن مستقیم چند کوکی کلاینتی در رشتهٔ Cookie (بدون تداخل با جداکنندهٔ ;) */
+function setCookieMap(base, updates = {}) {
+  const jar = new Map();
+  for (const p of String(base || '').split(';')) {
+    const s = p.trim();
+    const i = s.indexOf('=');
+    if (i > 0) jar.set(s.slice(0, i).trim(), s.slice(i + 1));
+  }
+  for (const [k, v] of Object.entries(updates)) {
+    if (v !== undefined && v !== null && String(v) !== '') {
+      jar.set(k, String(v));
+    }
   }
   return [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
 }
@@ -47,7 +98,7 @@ function mergeCookieHeader(base, rawSetCookie) {
 function parseIustAuthHtml(html) {
   const text = String(html || '');
   const savM = text.match(
-    /SavAut\s*\(\s*(\d+)\s*,\s*'([^']*)'\s*,\s*'([^']*)'\s*,\s*([^,]+),\s*'([^']*)'\s*,\s*'([^']*)'/i,
+    /SavAut\s*\(\s*(\d+)\s*,\s*'([^']*)'\s*,\s*'([^']*)'\s*,\s*([^,]+),\s*'([^']*)'\s*,\s*'([^']*)'(?:\s*,\s*([^,)]+))?/i,
   );
   if (savM) {
     return {
@@ -55,9 +106,10 @@ function parseIustAuthHtml(html) {
       uid: savM[1],
       su: savM[2],
       ft: savM[3],
-      fid: String(savM[4]).trim(),
+      fid: String(savM[4]).trim().replace(/['"]/g, ''),
       lt: savM[5],
       tck: savM[6],
+      seq: String(savM[7] || '1').trim().replace(/['"]/g, '') || '1',
     };
   }
   const errM = text.match(/ErrorArr\s*=\s*new\s*Array\(\s*(['"])((?:\\.|(?!\1)[^\\])+)\1\s*\)/);
@@ -67,12 +119,25 @@ function parseIustAuthHtml(html) {
   return { ok: false, error: 'کد امنیتی، شماره دانشجویی یا گذرواژه اشتباه است' };
 }
 
-let lastIustState = { vs: '', ev: '', vsg: '6A475423', cookie: '', authUrl: '' };
+/** مقدار input مخفی صرف‌نظر از ترتیب صفت‌ها و نوع کوتیشن */
+function hiddenInput(html, name) {
+  const tags = String(html || '').match(/<input\b[^>]*>/gi) || [];
+  for (const tag of tags) {
+    if (new RegExp(`name=["']${name}["']`, 'i').test(tag)) {
+      const m = tag.match(/value=(["'])([\s\S]*?)\1/i);
+      return m ? m[2] : '';
+    }
+  }
+  return '';
+}
+
+let lastIustState = { vs: '', ev: '', vsg: '6A475423', cookie: '', authUrl: '', dbg: '' };
 
 function resolveIustAuthPath(html, fallbackPath = '/Forms/AuthenticateUser/AuthUser.aspx?fid=0%3b1&tck=') {
   const actM = String(html || '').match(/<form\b[^>]*action="([^"]+)"/i);
   if (!actM || !actM[1]) return fallbackPath;
   const raw = actM[1].replace(/&amp;/g, '&').trim();
+  if (!/AuthUser\.aspx/i.test(raw)) return fallbackPath;
   if (/^https?:/i.test(raw)) {
     try {
       const u = new URL(raw);
@@ -99,37 +164,98 @@ export async function fetchDirectCaptcha(uniId = 'kntu') {
   if (uniId === 'iust') {
     if (http?.get && http?.post) {
       try {
-        // ۱. دریافت نشست از لود بالانسر
+        // ۱. دریافت نشست از لود بالانسر (بدون دنبال کردن ریدایرکت تا Set-Cookie پاسخ ۳۰۲ از دست نرود)
         const r0 = await http.get({
           url: `${origin}/home/balancer/balancer.aspx?vv=2&cost=main`,
           headers: {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
           },
+          disableRedirects: true,
+          shouldEncodeUrlParams: false,
           connectTimeout: 15000,
           readTimeout: 20000,
         });
-        const rawSetCookie = r0.headers?.['set-cookie'] || r0.headers?.['Set-Cookie'] || '';
-        const mSession = String(rawSetCookie).match(/ASP\.NET_SessionId=[^;, ]+/i);
-        const sessionCookie = mSession ? mSession[0] : '';
-        const cookieHeader = `${sessionCookie}; u=; lt=; su=; ft=; f=; seq=`;
+        const rawSetCookie = getHeaderCI(r0.headers, 'set-cookie');
+        let mSession = String(rawSetCookie).match(/ASP\.NET_SessionId=[^;, ]+/i);
+        let sessionCookie = mSession ? mSession[0] : '';
+        if (!sessionCookie) {
+          return { ok: false, error: 'نشست اولیه از گلستان علم و صنعت دریافت نشد.' };
+        }
+        let cookieHeader = `${sessionCookie}; u=; lt=; su=; ft=; f=; seq=`;
 
-        // ۲. فراخوانی AuthUser از مسیر nav.aspx تا سرور lastm به‌روز را خودش برگرداند (بدون هاردکد تاریخ)
-        const page1 = await http.get({
-          url: `${origin}/forms/f0240_process_authnav/nav.aspx?fid=0;1&tck=&`,
+        // ۲. فراخوانی AuthUser از مسیر nav.aspx با دنبال‌کردن دستی ریدایرکت ۳۰۲ تا هدر Cookie در اندروید حذف نشود
+        const navUrl = `${origin}/forms/f0240_process_authnav/nav.aspx?fid=0;1&tck=&`;
+        const navRes = await http.get({
+          url: navUrl,
           headers: {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
             Cookie: cookieHeader,
             Referer: `${origin}/_Templates/Commander.htm`,
           },
+          disableRedirects: true,
+          shouldEncodeUrlParams: false,
           connectTimeout: 15000,
           readTimeout: 20000,
         });
-        const html1 = String(page1.data || '');
-        const authPath = resolveIustAuthPath(html1);
+        const navSc = getHeaderCI(navRes.headers, 'set-cookie');
+        if (navSc) cookieHeader = mergeCookieHeader(cookieHeader, navSc);
+
+        const navLoc = navRes.headers?.location || navRes.headers?.Location || '';
+        let page1 = navRes;
+        if (navRes.status >= 300 && navRes.status < 400 && navLoc) {
+          const nextUrl = new URL(navLoc, navUrl).toString();
+          page1 = await http.get({
+            url: nextUrl,
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+              Cookie: cookieHeader,
+              Referer: `${origin}/_Templates/Commander.htm`,
+            },
+            disableRedirects: true,
+            shouldEncodeUrlParams: false,
+            connectTimeout: 15000,
+            readTimeout: 20000,
+          });
+        }
+        const p1Sc = getHeaderCI(page1.headers, 'set-cookie');
+        if (p1Sc) cookieHeader = mergeCookieHeader(cookieHeader, p1Sc);
+        let html1 = String(page1.data || '');
+        // اندروید گاهی به‌جای فرم، صفحهٔ دیگری (بدون VIEWSTATE) از nav می‌گیرد؛ مستقیم AuthUser را بگیر
+        if (!hiddenInput(html1, '__EVENTVALIDATION')) {
+          const direct = await http.get({
+            url: `${origin}/Forms/AuthenticateUser/AuthUser.aspx?fid=0;1&tck=&`,
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+              Cookie: cookieHeader,
+              Referer: `${origin}/_Templates/Commander.htm`,
+            },
+            shouldEncodeUrlParams: false,
+            connectTimeout: 15000,
+            readTimeout: 20000,
+          });
+          const dSc = getHeaderCI(direct.headers, 'set-cookie');
+          if (dSc) cookieHeader = mergeCookieHeader(cookieHeader, dSc);
+          const dh = String(direct.data || '');
+          if (hiddenInput(dh, '__EVENTVALIDATION')) {
+            html1 = dh;
+            page1 = direct;
+          }
+        }
+        const fallbackAuthFromLoc = navLoc
+          ? (() => {
+              try {
+                const u = new URL(navLoc, navUrl);
+                return `${u.pathname}${u.search}`;
+              } catch {
+                return '/Forms/AuthenticateUser/AuthUser.aspx?fid=0%3b1&tck=';
+              }
+            })()
+          : '/Forms/AuthenticateUser/AuthUser.aspx?fid=0%3b1&tck=';
+        const authPath = resolveIustAuthPath(html1, fallbackAuthFromLoc);
         const authFullUrl = `${origin}${authPath}`;
-        const vs1 = (html1.match(/id="__VIEWSTATE"\s+value="([^"]+)"/) || [])[1] || '';
-        const ev1 = (html1.match(/id="__EVENTVALIDATION"\s+value="([^"]+)"/) || [])[1] || '';
-        const vsg1 = (html1.match(/id="__VIEWSTATEGENERATOR"\s+value="([^"]+)"/) || [])[1] || '6A475423';
+        const vs1 = hiddenInput(html1, '__VIEWSTATE');
+        const ev1 = hiddenInput(html1, '__EVENTVALIDATION');
+        const vsg1 = (hiddenInput(html1, '__VIEWSTATEGENERATOR') || '6A475423');
 
         // ۳. هندشیک اکشن 00
         const post00 = new URLSearchParams({
@@ -152,16 +278,19 @@ export async function fetchDirectCaptcha(uniId = 'kntu') {
             Cookie: cookieHeader,
             Referer: authFullUrl,
           },
+          shouldEncodeUrlParams: false,
           connectTimeout: 15000,
           readTimeout: 20000,
         });
+        const p2Sc = getHeaderCI(page2.headers, 'set-cookie');
+        if (p2Sc) cookieHeader = mergeCookieHeader(cookieHeader, p2Sc);
         const html2 = String(page2.data || '');
         const authPath2 = resolveIustAuthPath(html2, authPath);
-        const vs2 = (html2.match(/id="__VIEWSTATE"\s+value="([^"]+)"/) || [])[1] || vs1;
-        const ev2 = (html2.match(/id="__EVENTVALIDATION"\s+value="([^"]+)"/) || [])[1] || ev1;
-        const vsg2 = (html2.match(/id="__VIEWSTATEGENERATOR"\s+value="([^"]+)"/) || [])[1] || vsg1;
+        const vs2 = (hiddenInput(html2, '__VIEWSTATE') || vs1);
+        const ev2 = (hiddenInput(html2, '__EVENTVALIDATION') || ev1);
+        const vsg2 = (hiddenInput(html2, '__VIEWSTATEGENERATOR') || vsg1);
 
-        // ۴. دریافت تصویر کپچا
+        // ۴. دریافت تصویر کپچا (CapacitorHttp در اندروید با responseType:'blob' خروجی base64 تمیز برمی‌گرداند)
         const captRes = await http.get({
           url: `${origin}/Forms/AuthenticateUser/captcha.aspx?${Math.random()}`,
           headers: {
@@ -169,16 +298,30 @@ export async function fetchDirectCaptcha(uniId = 'kntu') {
             Cookie: cookieHeader,
             Referer: `${origin}/Forms/AuthenticateUser/LoginPage.htm`,
           },
-          responseType: 'base64',
+          responseType: 'blob',
+          shouldEncodeUrlParams: false,
           connectTimeout: 15000,
           readTimeout: 20000,
         });
+        const cSc = getHeaderCI(captRes.headers, 'set-cookie');
+        if (cSc) cookieHeader = mergeCookieHeader(cookieHeader, cSc);
+        const cleanCaptcha = String(captRes.data || '')
+          .replace(/^data:image\/[^;]+;base64,/i, '')
+          .replace(/\s+/g, '');
+        const looksLikeImage = /^(R0lGOD|\/9j\/|iVBOR|UklGR)/.test(cleanCaptcha);
+        if ((captRes.status || 0) >= 400 || !cleanCaptcha || !looksLikeImage) {
+          return {
+            ok: false,
+            error: `دریافت تصویر کد امنیتی ناموفق بود (HTTP ${captRes.status || 0})`,
+          };
+        }
 
-        lastIustState = { vs: vs2, ev: ev2, vsg: vsg2, cookie: cookieHeader, authUrl: authPath2 };
+        const dbgInfo = `n:${navRes.status},p1:${page1.status},p2:${page2.status},h1:${html1.length},evp:${html1.indexOf('EVENTVALIDATION')},h2:${html2.length}`;
+        lastIustState = { vs: vs2, ev: ev2, vsg: vsg2, cookie: cookieHeader, authUrl: authPath2, dbg: dbgInfo };
 
         return {
           ok: true,
-          captcha: captRes.data,
+          captcha: cleanCaptcha,
           cookie: cookieHeader,
           vs: vs2,
           ev: ev2,
@@ -210,7 +353,7 @@ export async function fetchDirectCaptcha(uniId = 'kntu') {
         readTimeout: 20000,
       });
 
-      const setCookie = res.headers?.['set-cookie'] || res.headers?.['Set-Cookie'] || '';
+      const setCookie = getHeaderCI(res.headers, 'set-cookie');
       const cookie = extractSessionCookie(setCookie) || (String(setCookie).split(';')[0].trim());
       const capt = res.data?.capt || (typeof res.data === 'string' ? JSON.parse(res.data)?.capt : null);
 
@@ -282,7 +425,7 @@ export async function loginViaBehestanDirect(username, password, captcha, cookie
           '__VIEWSTATE': curVs,
           '__VIEWSTATEGENERATOR': curVsg,
           '__EVENTVALIDATION': curEv,
-          'TxtMiddle': `<r F51851="" F80351="${cleanU}" F80401="${cleanP}" F51701="${cleanC}" F83181=""/>`,
+          'TxtMiddle': `<r F51851="" F80351="${xmlAttr(cleanU)}" F80401="${xmlAttr(cleanP)}" F51701="${xmlAttr(cleanC)}" F83181=""/>`,
           'Fm_Action': '09',
           'Frm_Type': '',
           'Frm_No': '',
@@ -298,6 +441,8 @@ export async function loginViaBehestanDirect(username, password, captcha, cookie
             Referer: authFullUrl,
             Cookie: sendCookie,
           },
+          disableRedirects: true,
+          shouldEncodeUrlParams: false,
           connectTimeout: 20000,
           readTimeout: 25000,
         });
@@ -324,15 +469,22 @@ export async function loginViaBehestanDirect(username, password, captcha, cookie
           };
         }
 
-        // پاسخ لاگین نشست را می‌چرخاند — کوکی‌های تازه باید جایگزین شوند
-        const rawSetCookie = loginRes.headers?.['set-cookie'] || loginRes.headers?.['Set-Cookie'] || '';
+        // پاسخ لاگین نشست را می‌چرخاند — کوکی‌های تازه باید جایگزین شوند و کوکی‌های SavAut بدون حذف با ; ست شوند
+        const rawSetCookie = getHeaderCI(loginRes.headers, 'set-cookie');
         let jar = mergeCookieHeader(sendCookie, rawSetCookie);
-        if (auth.lt && !/(^|;\s*)lt=/i.test(jar)) jar += `; lt=${auth.lt}`;
-        if (auth.uid && !/(^|;\s*)u=/i.test(jar)) jar += `; u=${auth.uid}`;
-        jar = mergeCookieHeader(jar, `su=${auth.su || '0'}; ft=${auth.ft || '0'}; f=${auth.fid || '1'}; seq=1`);
-        if (auth.tck) {
-          jar = mergeCookieHeader(jar, `ctck=${auth.tck}; tck=${auth.tck}`);
-        }
+        const cookieVal = (name) => {
+          const m = jar.match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`, 'i'));
+          return m ? m[1].trim() : '';
+        };
+        jar = setCookieMap(jar, {
+          u: cookieVal('u') || auth.uid,
+          lt: cookieVal('lt') || auth.lt,
+          su: auth.su !== '' ? auth.su : '0',
+          ft: auth.ft !== '' ? auth.ft : '0',
+          f: auth.fid !== '' ? auth.fid : '1',
+          seq: auth.seq || '1',
+        });
+        // مرورگر در اولین درخواست پس از ورود ctck ندارد؛ SavAut بعداً خودش می‌گذارد
 
         const mSid = jar.match(/ASP\.NET_SessionId=([^;, ]+)/i);
         const sid = mSid ? mSid[1] : '';
@@ -406,7 +558,7 @@ export async function loginViaBehestanDirect(username, password, captcha, cookie
       }
 
       // جمع‌آوری کوکی‌های احراز هویت p و u در صورت ارسال
-      const resSetCookie = res.headers?.['set-cookie'] || res.headers?.['Set-Cookie'] || '';
+      const resSetCookie = getHeaderCI(res.headers, 'set-cookie');
       let cookies = sendCookie || `ASP.NET_SessionId=${sid}`;
       if (resSetCookie) {
         const pMatch = String(resSetCookie).match(/p=[^;]+/i);

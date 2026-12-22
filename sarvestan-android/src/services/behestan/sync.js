@@ -3,6 +3,7 @@
  */
 
 import { delay } from './http';
+import { isTauriDesktop } from './nativeHttp';
 import {
   canSync,
   fetchStudentTotals,
@@ -32,7 +33,9 @@ import {
   invalidateSession,
   setSelectedUniversity,
   getSelectedUniversity,
+  isManualProfileSession,
 } from './session';
+import { mergeManualWithLiveSnapshot } from './manualMerge';
 
 let running = false;
 let lastRunAt = 0;
@@ -52,7 +55,7 @@ function isSessionError(text) {
 }
 
 function clearDeadServerSession() {
-  if (!globalThis.Capacitor?.isNativePlatform?.()) {
+  if (!globalThis.Capacitor?.isNativePlatform?.() && !isTauriDesktop()) {
     try {
       fetch('/__sarvestan/session', { method: 'DELETE' }).catch(() => {});
     } catch {}
@@ -80,14 +83,24 @@ export function getPrecedingTerms(term, count = 5) {
   return terms;
 }
 
-export async function runFullSync({ force = false } = {}) {
+export async function runFullSync({
+  force = false,
+  mergeMode = 'replace',
+  beforeManualSnap = null,
+  connectedUniId = '',
+} = {}) {
   if (running) return { ok: false, reason: 'already-running' };
   if (!force && Date.now() - lastRunAt < COOLDOWN_MS) {
     return { ok: false, reason: 'cooldown' };
   }
 
+  // پروفایل آزاد/دستی آفلاین: هیچ درخواست زنده‌ای به دانشگاه ارسال نشود
+  if (isManualProfileSession()) {
+    return { ok: false, reason: 'manual-profile' };
+  }
+
   // روی وب، آخرین نشست ثبت شده در سرور را قبل از سنک بارگذاری کن
-  if (!globalThis.Capacitor?.isNativePlatform?.()) {
+  if (!globalThis.Capacitor?.isNativePlatform?.() && !isTauriDesktop()) {
     try {
       const s = await fetch('/__sarvestan/session').then((r) => r.json());
       if (s?.sid && s?.ticket) {
@@ -119,7 +132,17 @@ export async function runFullSync({ force = false } = {}) {
     lastRunAt = Date.now();
     try {
       const { runIustSync } = await import('./iustSync');
-      return await runIustSync();
+      const iustRes = await runIustSync();
+      if (mergeMode === 'fill_empty' && beforeManualSnap) {
+        updatePart(
+          mergeManualWithLiveSnapshot(
+            beforeManualSnap,
+            getSnapshot(),
+            connectedUniId || 'iust',
+          ),
+        );
+      }
+      return iustRes;
     } catch (e) {
       markSyncStatus('error', { error: String(e?.message || e) });
       return { ok: false, reason: 'error', error: e };
@@ -465,6 +488,16 @@ export async function runFullSync({ force = false } = {}) {
       }
     } catch {
       // بی‌صدا — در دانشگاه‌های غیرپشتیبان یا خطا هیچ پیامی نشان داده نشود
+    }
+
+    if (mergeMode === 'fill_empty' && beforeManualSnap) {
+      updatePart(
+        mergeManualWithLiveSnapshot(
+          beforeManualSnap,
+          getSnapshot(),
+          connectedUniId || getSelectedUniversity(),
+        ),
+      );
     }
 
     const anyData = results.courses || results.schedule || results.finance || results.profile;

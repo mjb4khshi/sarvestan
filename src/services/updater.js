@@ -3,9 +3,9 @@
  * Repository: mjb4khshi/sarvestan
  */
 
-export const CURRENT_VERSION = '2.2';
-export const VERSION_CODENAME = 'فردوسی';
-export const VERSION_DISPLAY_NAME = '۲.۲ فردوسی';
+export const CURRENT_VERSION = '2.3';
+export const VERSION_CODENAME = 'اصفهان';
+export const VERSION_DISPLAY_NAME = '۲.۳ اصفهان';
 export const GITHUB_REPO = 'mjb4khshi/sarvestan';
 export const GITHUB_RELEASES_API = `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=10`;
 export const GITHUB_RELEASES_PAGE = `https://github.com/${GITHUB_REPO}/releases`;

@@ -1,10 +1,11 @@
 {
   "name": "sarvestan-android",
   "private": true,
-  "version": "2.2.0",
+  "version": "2.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host",
+    "tauri": "tauri",
     "build": "vite build",
     "preview": "vite preview",
     "proxy": "node scripts/behestan-proxy.mjs",
@@ -15,6 +16,12 @@
   "dependencies": {
     "@capacitor/android": "^7.6.9",
     "@capacitor/core": "^7.6.9",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-autostart": "^2.7.0",
+    "@tauri-apps/plugin-http": "^2.10.0",
+    "@tauri-apps/plugin-notification": "^2.8.1",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "canvas-confetti": "^1.9.4",
     "framer-motion": "^12.4.7",
     "glisse": "^1.0.2",
@@ -28,6 +35,7 @@
   "devDependencies": {
     "@capacitor/cli": "^7.6.9",
     "@tailwindcss/vite": "^4.0.9",
+    "@tauri-apps/cli": "^2.13.1",
     "@vitejs/plugin-react": "^4.3.4",
     "tailwindcss": "^4.0.9",
     "vite": "^6.2.0"

@@ -11,14 +11,14 @@ import {
   Users,
   Globe,
   QrCode,
-  Puzzle,
+  Monitor,
   Terminal,
   MapPin,
   Maximize2,
   Minimize2,
+  ChevronDown,
 } from 'lucide-react';
 import { toFaDigits } from '../utils/faDigits';
-import ExtensionArchiveGuide from './ExtensionArchiveGuide';
 import KhajeyabApp from '../khajeyab/App';
 
 function GithubIcon({ className = "w-4 h-4" }) {
@@ -47,8 +47,8 @@ function LinkedinIcon({ className = "w-4 h-4" }) {
 
 // لینک دانلود آخرین فایل APK در ریلیزهای گیت‌هاب
 const LATEST_APK_URL = 'https://github.com/mjb4khshi/sarvestan/releases/latest/download/sarvestan.apk';
-const LATEST_EXTENSION_URL = 'https://github.com/mjb4khshi/sarvestan/releases/latest/download/sarvestan-extension.zip';
 const RELEASES_URL = 'https://github.com/mjb4khshi/sarvestan/releases/latest';
+const ALL_RELEASES_URL = 'https://github.com/mjb4khshi/sarvestan/releases';
 
 // اعضای شورای هماهنگی سروستان
 const COUNCIL_MEMBERS = [
@@ -80,6 +80,11 @@ const COUNCIL_MEMBERS = [
   {
     name: 'محمدرضا اسفندیار',
     uni: 'علم و صنعت',
+    role: 'نماینده شورا',
+  },
+  {
+    name: 'یاسین بیهقی',
+    uni: 'صنعتی اصفهان',
     role: 'نماینده شورا',
   },
 ];
@@ -127,14 +132,34 @@ const UNIVERSITIES = [
     description: 'سامانه بهستان دانشگاه',
   },
   {
+    name: 'دانشگاه صنعتی اصفهان',
+    shortName: 'صنعتی اصفهان',
+    latin: 'IUT',
+    logo: './iut-logo.svg',
+    status: 'active',
+    statusText: 'پشتیبانی کامل',
+    badgeClass: 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30',
+    description: 'سامانه بهستان دانشگاه',
+  },
+  {
     name: 'دانشگاه علم و صنعت ایران',
     shortName: 'علم و صنعت ایران',
     latin: 'IUST',
     logo: './iust-logo.png',
-    status: 'upcoming',
-    statusText: 'به زودی',
-    badgeClass: 'bg-amber-500/15 text-amber-700 border-amber-500/30',
-    description: 'در حال توسعه و یکپارچه‌سازی',
+    status: 'active',
+    statusText: 'پشتیبانی کامل',
+    badgeClass: 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30',
+    description: 'سامانه گلستان دانشگاه',
+  },
+  {
+    name: 'دانشگاه شاهد',
+    shortName: 'دانشگاه شاهد',
+    latin: 'SHAHED',
+    logo: './shahed-logo.png',
+    status: 'active',
+    statusText: 'پشتیبانی کامل',
+    badgeClass: 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30',
+    description: 'سامانه بهستان دانشگاه',
   },
   {
     name: 'دانشگاه تربیت دبیر شهید رجایی',
@@ -149,7 +174,6 @@ const UNIVERSITIES = [
 ];
 
 export default function LandingPage() {
-  const [isExtensionModalOpen, setIsExtensionModalOpen] = useState(false);
   const [nasiryabDialog, setNasiryabDialog] = useState({ open: false, initialView: 'explore' });
 
   const openNasiryab = (initialView = 'explore') => {
@@ -186,7 +210,11 @@ export default function LandingPage() {
   }, []);
 
   return (
-    <div data-theme="persian-light" className="min-h-screen bg-white text-slate-800 font-sans antialiased selection:bg-[#10b981]/20 selection:text-[#10b981]">
+    <div
+      data-theme="persian-light"
+      style={{ '--theme-color-base-content': '#0f172a', '--theme-color-base': '#ffffff' }}
+      className="min-h-screen bg-white text-slate-800 font-sans antialiased selection:bg-[#10b981]/20 selection:text-[#10b981]"
+    >
       {/* نوار ناوبری بالا */}
       <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
@@ -199,7 +227,7 @@ export default function LandingPage() {
             <div className="flex items-center gap-2">
               <span className="font-black text-base tracking-tight text-slate-900">سروستان</span>
               <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-[#10b981]/15 text-[#10b981] border border-[#10b981]/30">
-                ۲.۲ فردوسی
+                ۲.۳ اصفهان
               </span>
             </div>
           </div>
@@ -207,7 +235,7 @@ export default function LandingPage() {
           <nav className="hidden md:flex items-center gap-6 text-xs font-bold text-slate-600">
             <a href="#universities" className="hover:text-slate-900 transition-colors">دانشگاه‌های تحت پوشش</a>
             <a href="#features" className="hover:text-slate-900 transition-colors">امکانات</a>
-            <a href="#extension-guide" className="hover:text-slate-900 transition-colors">افزونه و آموزش</a>
+            <a href="#desktop-guide" className="hover:text-slate-900 transition-colors">نسخه دسکتاپ</a>
             <a href="#mehestan" className="text-indigo-600 hover:text-indigo-700 transition-colors font-bold">مهستان (مودل)</a>
             <a href="#council" className="hover:text-slate-900 transition-colors">شورای هماهنگی</a>
             <a href="#download" className="hover:text-slate-900 transition-colors">دانلود</a>
@@ -252,26 +280,29 @@ export default function LandingPage() {
       </header>
 
       {/* بخش هیرو */}
-      <section className="relative pt-16 sm:pt-24 pb-16 px-4 sm:px-6 overflow-hidden bg-white">
+      <section className="relative min-h-[calc(100dvh-4rem)] flex flex-col items-center justify-center py-16 px-4 sm:px-6 overflow-hidden bg-white">
         {/* گرادینت ملایم در پس‌زمینه لایت */}
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[300px] bg-emerald-500/10 rounded-full blur-[120px] pointer-events-none -z-10" />
+        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[300px] bg-emerald-500/10 rounded-full blur-[120px] pointer-events-none" />
 
-        <div className="max-w-4xl mx-auto text-center space-y-6">
-          <div className="flex flex-col items-center gap-2.5">
-            <a
-              href="./fal/"
-              className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-extrabold text-white shadow-sm hover:scale-[1.03] active:scale-[0.98] transition-all"
-              style={{ background: 'linear-gradient(90deg, #8f1d2c 0%, #b33949 100%)' }}
-            >
-              <span>ویژهٔ شب یلدا: فال حافظ طنز و دانشجویی</span>
-              <span className="px-2 py-0.5 rounded-full bg-white/20 text-[10px]">بزن ببین چی میاد ←</span>
-            </a>
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#10b981]/15 border border-[#10b981]/30 text-xs font-bold text-[#10b981]">
-              <span className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse" />
-              <span>سروستانی به گستره تهران • نگارش رسمی ۲.۲ فردوسی هم‌اکنون در دسترس است</span>
-            </div>
-          </div>
+        {/* شمسه ایرانی (تستی) در گوشه‌های بخش هیرو */}
+        <motion.img
+          src="./shamseh.webp"
+          alt=""
+          aria-hidden="true"
+          animate={{ rotate: 360 }}
+          transition={{ duration: 120, repeat: Infinity, ease: 'linear' }}
+          className="pointer-events-none select-none absolute -top-24 -right-36 sm:-top-32 sm:-right-48 w-[340px] sm:w-[520px] aspect-square object-contain opacity-[0.15] md:opacity-90 lg:opacity-95 drop-shadow-xl"
+        />
+        <motion.img
+          src="./shamseh.webp"
+          alt=""
+          aria-hidden="true"
+          animate={{ rotate: -360 }}
+          transition={{ duration: 150, repeat: Infinity, ease: 'linear' }}
+          className="pointer-events-none select-none absolute -bottom-32 -left-36 sm:-bottom-40 sm:-left-44 w-[280px] sm:w-[420px] aspect-square object-contain opacity-[0.10] md:opacity-85 lg:opacity-90 drop-shadow-xl"
+        />
 
+        <div className="relative z-10 max-w-4xl mx-auto text-center space-y-6">
           <h1 className="text-3xl sm:text-5xl md:text-6xl font-black text-slate-900 leading-tight sm:leading-tight tracking-tight">
             سروستان؛ تجربه نو و هوشمند <br className="hidden sm:inline" />
             <span className="text-[#10b981]">
@@ -279,7 +310,7 @@ export default function LandingPage() {
             </span>
           </h1>
 
-          <p className="text-sm sm:text-base md:text-lg text-slate-600 leading-relaxed max-w-2xl mx-auto font-medium">
+          <p className="text-sm sm:text-base md:text-lg !text-slate-600 leading-relaxed max-w-2xl mx-auto font-medium">
             دسترسی آفلاین به برنامه هفتگی و امتحانات، ویجت‌های زنده هوشمند، تفکیک دروس کهاد و محاسبه‌گر تحصیلی برای دانشجویان دانشگاه‌های کشور
           </p>
 
@@ -303,14 +334,11 @@ export default function LandingPage() {
               </span>
             </a>
             <a
-              href="#extension-guide"
+              href="#download"
               className="w-full sm:w-auto px-5 py-3.5 rounded-2xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 text-sm font-bold flex items-center justify-center gap-2 transition-all active:scale-95 shadow-sm"
             >
-              <Puzzle className="w-4 h-4 text-emerald-600" />
-              <span>افزونه مرورگر دسکتاپ</span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">
-                آموزش نصب
-              </span>
+              <Monitor className="w-4 h-4 text-emerald-600" />
+              <span>نسخه دسکتاپ (ویندوز، مک، لینوکس)</span>
             </a>
             <button
               type="button"
@@ -349,7 +377,43 @@ export default function LandingPage() {
               <span>سازگار با اندروید ۸ به بالا</span>
             </span>
           </div>
+
+          {/* نوار لوگوی خاکستری دانشگاه‌های فعال */}
+          <div className="pt-8 sm:pt-10 flex flex-col items-center gap-3">
+            <span className="text-[10.5px] font-bold text-slate-400">
+              دانشگاه‌های تحت پوشش
+            </span>
+            <div className="flex flex-wrap items-center justify-center gap-5 sm:gap-8">
+              {UNIVERSITIES.filter((u) => u.status === 'active').map((uni) => (
+                <a
+                  key={uni.latin}
+                  href="#universities"
+                  title={uni.name}
+                  className="group transition-all duration-300"
+                >
+                  <img
+                    src={uni.logo}
+                    alt={uni.name}
+                    className="h-7 sm:h-8 w-auto object-contain grayscale opacity-45 group-hover:grayscale-0 group-hover:opacity-100 group-hover:scale-110 transition-all duration-300"
+                  />
+                </a>
+              ))}
+            </div>
+          </div>
         </div>
+
+        {/* فلش متحرک اسکرول به پایین */}
+        <motion.a
+          href="#universities"
+          aria-label="اسکرول به بخش دانشگاه‌ها"
+          initial={{ opacity: 0.7 }}
+          animate={{ y: [0, 8, 0] }}
+          transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
+          className="absolute bottom-6 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1 text-slate-500 hover:text-[#10b981] transition-colors"
+        >
+          <span className="text-[11px] font-bold">اسکرول کنید</span>
+          <ChevronDown className="w-5 h-5" />
+        </motion.a>
       </section>
 
       {/* دانشگاه‌های تحت پوشش */}
@@ -357,15 +421,11 @@ export default function LandingPage() {
         <div className="max-w-5xl mx-auto space-y-8">
           {/* هدر بخش دانشگاه‌ها */}
           <div className="text-center space-y-3">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#10b981]/15 text-[#10b981] text-xs font-bold border border-[#10b981]/30">
-              <span className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse" />
-              <span>پوشش یکپارچه دانشگاهی • نگارش ۲.۲ فردوسی</span>
-            </div>
             <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight">
-              سروستانی به گستره تهران
+              سروستانی به گستره دانشگاه‌های کشور
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 max-w-xl mx-auto leading-relaxed">
-              پلتفرم هوشمند سروستان با هدف تسهیل فرایندهای آموزشی، دسترسی مستقل به سامانه‌های بهستان و گلستان دانشگاه‌های برتر پایتخت را فراهم ساخته است.
+              پلتفرم هوشمند سروستان با هدف تسهیل فرایندهای آموزشی، دسترسی مستقل به سامانه‌های بهستان و گلستان دانشگاه‌های برتر کشور را فراهم ساخته است.
             </p>
           </div>
 
@@ -376,7 +436,8 @@ export default function LandingPage() {
                 دانشگاه‌های تحت پوشش
               </h3>
               <span className="text-xs text-slate-500 font-medium">
-                {toFaDigits(4)} دانشگاه فعال • {toFaDigits(2)} دانشگاه به زودی
+                {toFaDigits(UNIVERSITIES.filter((u) => u.status === 'active').length)} دانشگاه فعال •{' '}
+                {toFaDigits(UNIVERSITIES.filter((u) => u.status !== 'active').length)} دانشگاه به زودی
               </span>
             </div>
 
@@ -494,15 +555,11 @@ export default function LandingPage() {
       <section id="council" className="py-16 sm:py-20 px-4 sm:px-6 border-t border-slate-200 bg-white">
         <div className="max-w-4xl mx-auto space-y-8">
           <div className="text-center space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#10b981]/15 text-[#10b981] text-xs font-bold border border-[#10b981]/30">
-              <Users className="w-3.5 h-3.5" />
-              <span>همکاری بین‌دانشگاهی دانشجویان کشور</span>
-            </div>
             <h2 className="text-2xl sm:text-3xl font-black text-slate-900">
               شورای هماهنگی سروستان
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 max-w-xl mx-auto leading-relaxed">
-              متشکل از دانشجویان دانشگاه‌های خواجه نصیرالدین طوسی، شهید بهشتی، علم و صنعت، تهران، صنعتی امیرکبیر و شهید رجایی جهت ارتقا، همفکری و گسترش زیست‌بوم سروستان
+              متشکل از دانشجویان دانشگاه‌های خواجه نصیرالدین طوسی، شهید بهشتی، علم و صنعت، تهران، صنعتی امیرکبیر، شهید رجایی، صنعتی اصفهان و شاهد جهت ارتقا، همفکری و گسترش زیست‌بوم سروستان
             </p>
           </div>
 
@@ -520,7 +577,7 @@ export default function LandingPage() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <div className="flex items-center justify-center sm:justify-start gap-2 flex-wrap">
-                    <h3 className="text-base sm:text-lg font-black text-slate-900">
+                    <h3 className="text-base sm:text-lg font-black !text-slate-900">
                       محمدجواد بخشی ایرج
                     </h3>
                     <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#10b981] text-white shadow-xs">
@@ -562,14 +619,38 @@ export default function LandingPage() {
             </div>
           </div>
 
-          {/* گرید منظم ۶ عضو دیگر شورا */}
+          {/* کارت تقدیر از توسعه‌دهنده همکار دانشگاه شاهد */}
+          <div className="p-5 sm:p-6 rounded-3xl bg-slate-50 border border-slate-200 hover:border-[#10b981]/50 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-right shadow-xs">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm sm:text-base font-black !text-slate-900">
+                  والارضا نصیری
+                </h3>
+                <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 border border-emerald-500/25">
+                  توسعه‌دهنده همکار
+                </span>
+              </div>
+              <p className="text-xs sm:text-[12.5px] text-slate-600 leading-relaxed">
+                بخش دانشگاه شاهد توسط والارضا نصیری به‌صورت مستقل توسعه و بهینه‌سازی شد (شامل تنظیم بازهٔ زمانی کلاس‌ها و اتصال سرویس تغذیه دانشگاه شاهد) و سپس با نسخهٔ اصلی سروستان یکپارچه گردید.
+              </p>
+            </div>
+            <span className="self-start sm:self-center text-[10.5px] font-bold px-3 py-1.5 rounded-xl bg-white text-slate-700 shrink-0 border border-slate-200 shadow-xs">
+              دانشگاه شاهد
+            </span>
+          </div>
+
+          {/* گرید منظم اعضای دیگر شورا */}
           <div className="space-y-3 pt-2">
             <h4 className="text-xs font-bold text-slate-600">اعضای شورا:</h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {COUNCIL_MEMBERS.map((member, idx) => (
                 <div
                   key={idx}
-                  className="p-4 rounded-2xl bg-slate-50 hover:bg-slate-100/90 border border-slate-200/80 transition-all flex items-center justify-between gap-3 text-right shadow-xs"
+                  className={`p-4 rounded-2xl bg-slate-50 hover:bg-slate-100/90 border border-slate-200/80 transition-all flex items-center justify-between gap-3 text-right shadow-xs ${
+                    idx === COUNCIL_MEMBERS.length - 1 && COUNCIL_MEMBERS.length % 3 === 1
+                      ? 'sm:col-span-2 sm:w-[calc(50%-0.375rem)] sm:mx-auto lg:col-span-1 lg:col-start-2 lg:w-full'
+                      : ''
+                  }`}
                 >
                   <div className="min-w-0">
                     <p className="text-xs sm:text-[13px] font-black text-slate-900 truncate">
@@ -597,62 +678,80 @@ export default function LandingPage() {
               <Download className="w-6 h-6" />
             </div>
             <h2 className="text-2xl sm:text-4xl font-black text-slate-900">
-              دریافت نگارش ۲.۲ سروستان (فردوسی)
+              دریافت نگارش ۲.۳ سروستان (اصفهان)
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              سروستان در سه نگارش هماهنگ برای افزونه مرورگر رایانه، اپلیکیشن مستقل اندروید و نسخه وب و آیفون منتشر شده است.
+              سروستان در سه نگارش هماهنگ برای اپلیکیشن دسکتاپ (ویندوز، مک و لینوکس)، اپلیکیشن مستقل اندروید و نسخه وب و آیفون منتشر شده است.
             </p>
           </div>
 
           {/* ۳ کارت سکوهای انتشار */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {/* کارت ۱: افزونه مرورگر (رومیزی) */}
+            {/* کارت ۱: اپلیکیشن دسکتاپ (ویندوز، مک و لینوکس) */}
             <div className="p-6 rounded-3xl bg-white border border-slate-200 shadow-md shadow-slate-200/50 flex flex-col justify-between space-y-4 text-right hover:border-emerald-500/50 transition-all">
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 grid place-items-center border border-emerald-100">
-                    <Puzzle className="w-6 h-6" />
+                    <Monitor className="w-6 h-6" />
                   </div>
                   <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono">
                     رومیزی
                   </span>
                 </div>
                 <div>
-                  <h3 className="text-base font-black text-slate-900">افزونه مرورگر دسکتاپ</h3>
-                  <p className="text-xs text-slate-500 mt-1">ویژه گوگل کروم، اج، بریو و اپرا</p>
+                  <h3 className="text-base font-black text-slate-900">اپلیکیشن دسکتاپ سروستان</h3>
+                  <p className="text-xs text-slate-500 mt-1">ویندوز، macOS (Apple Silicon &amp; Intel) و لینوکس</p>
                 </div>
                 <ul className="text-xs text-slate-600 space-y-1.5 pt-1">
                   <li className="flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                    <span>داک شناور و دسترسی مستقیم در بهستان</span>
+                    <span>اجرای مستقل و بسیار سبک با Tauri v2</span>
                   </li>
                   <li className="flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                    <span>همگام‌سازی لحظه‌ای بدون نیاز به فیلترشکن</span>
+                    <span>به‌روزرسانی خودکار امضاشده (Auto-Updater)</span>
                   </li>
                   <li className="flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                    <span>خروجی کد QR جهت انتقال اطلاعات به گوشی</span>
+                    <span>خروجی کد QR و JSON جهت انتقال به گوشی و وب</span>
                   </li>
                 </ul>
               </div>
 
               <div className="space-y-2 pt-2">
                 <a
-                  href={LATEST_EXTENSION_URL}
-                  download
+                  href={ALL_RELEASES_URL}
+                  target="_blank"
+                  rel="noreferrer"
                   className="w-full py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition active:scale-95"
                 >
                   <Download className="w-4 h-4 text-emerald-400" />
-                  <span>دانلود sarvestan-extension.zip</span>
-                  <span className="text-[10px] opacity-75 font-mono">({toFaDigits('2.2')} MB)</span>
+                  <span>دانلود نسخه ویندوز (.exe)</span>
                 </a>
+                <div className="grid grid-cols-2 gap-2">
+                  <a
+                    href={ALL_RELEASES_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95"
+                  >
+                    <span>macOS (.dmg)</span>
+                  </a>
+                  <a
+                    href={ALL_RELEASES_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95"
+                  >
+                    <span>Linux (.AppImage)</span>
+                  </a>
+                </div>
                 <a
-                  href="#extension-guide"
-                  className="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
+                  href="#desktop-guide"
+                  className="w-full py-2 px-4 rounded-xl text-emerald-700 hover:bg-emerald-50 text-[11.5px] font-bold flex items-center justify-center gap-1.5 transition"
                 >
-                  <Terminal className="w-3.5 h-3.5 text-slate-500" />
-                  <span>آموزش تصویری نصب</span>
+                  <Terminal className="w-3.5 h-3.5" />
+                  <span>راهنمای نصب ویندوز، مک و لینوکس</span>
                 </a>
               </div>
             </div>
@@ -673,7 +772,7 @@ export default function LandingPage() {
                 </div>
                 <div>
                   <h3 className="text-base font-black text-slate-900">اپلیکیشن اندروید</h3>
-                  <p className="text-xs text-slate-500 mt-1">نسخه رسمی ۲.۲ فردوسی</p>
+                  <p className="text-xs text-slate-500 mt-1">نسخه رسمی ۲.۳ اصفهان</p>
                 </div>
                 <ul className="text-xs text-slate-600 space-y-1.5 pt-1">
                   <li className="flex items-center gap-1.5">
@@ -817,24 +916,60 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* بخش آموزش کامل و گام‌به‌گام نصب افزونه مرورگر */}
-      <section id="extension-guide" className="py-16 sm:py-24 px-4 sm:px-6 border-t border-slate-200 bg-white">
-        <div className="max-w-4xl mx-auto space-y-8">
+      {/* بخش راهنمای نصب نسخه‌های دسکتاپ (ویندوز، macOS و لینوکس) */}
+      <section id="desktop-guide" className="py-16 sm:py-24 px-4 sm:px-6 border-t border-slate-200 bg-white">
+        <div className="max-w-5xl mx-auto space-y-8">
           <div className="text-center space-y-3 max-w-2xl mx-auto">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">
-              <Puzzle className="w-3.5 h-3.5 text-emerald-600" />
-              <span>راهنمای ویژه کاربران دسکتاپ</span>
-            </div>
             <h2 className="text-2xl sm:text-3xl font-black text-slate-900">
-              آموزش تصویری و کامل نصب افزونه مرورگر
+              راهنمای نصب نسخه دسکتاپ
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              افزونه سروستان با فعال‌سازی دکمه شناور روی سامانه‌های دانشگاهی (بهستان و گلستان)، امکان دسترسی و استفاده از داشبورد را در هر لحظه میسر می‌کند.
+              اپلیکیشن مستقل دسکتاپ سروستان با اتصال مستقیم و بدون سرور واسط به سامانه‌های بهستان و گلستان متصل می‌شود و جایگزین افزونه مرورگر شده است.
             </p>
           </div>
 
-          <div className="rounded-3xl border border-slate-200 bg-slate-50/50 p-5 sm:p-8 shadow-sm">
-            <ExtensionArchiveGuide />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-right">
+            <div className="p-5 rounded-3xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-black !text-slate-900">ویندوز (Windows)</h3>
+                <span className="text-[10.5px] font-mono font-bold px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-600">
+                  .exe
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                فایل نصاب <code className="font-mono text-[11px] bg-white px-1 py-0.5 rounded border border-slate-200">setup.exe</code> را اجرا کن. نصب به‌صورت سبک روی حساب کاربر انجام می‌شود و به‌روزرسانی‌های بعدی به‌صورت خودکار دریافت و نصب می‌شوند.
+              </p>
+            </div>
+
+            <div className="p-5 rounded-3xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-black !text-slate-900">مک‌او‌اس (macOS)</h3>
+                <span className="text-[10.5px] font-mono font-bold px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-600">
+                  Universal .dmg
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                برنامه را داخل <code className="font-mono text-[11px] bg-white px-1 py-0.5 rounded border border-slate-200">Applications</code> بکش. اگر هشدار Gatekeeper نمایش داده شد، یک‌بار دستور زیر را در Terminal بزن یا از <span className="font-bold">Privacy &amp; Security → Open Anyway</span> باز کن:
+              </p>
+              <code dir="ltr" className="block text-[10.5px] font-mono bg-slate-900 text-emerald-300 px-3 py-2 rounded-xl overflow-x-auto">
+                xattr -cr /Applications/Sarvestan.app
+              </code>
+            </div>
+
+            <div className="p-5 rounded-3xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-black !text-slate-900">لینوکس (Linux)</h3>
+                <span className="text-[10.5px] font-mono font-bold px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-600">
+                  .AppImage / .deb
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                در توزیع‌های اوبونتو/دبیان فایل <code className="font-mono text-[11px] bg-white px-1 py-0.5 rounded border border-slate-200">.deb</code> را نصب کن، یا فایل <code className="font-mono text-[11px] bg-white px-1 py-0.5 rounded border border-slate-200">.AppImage</code> را پس از دادن دسترسی اجرا باز کن:
+              </p>
+              <code dir="ltr" className="block text-[10.5px] font-mono bg-slate-900 text-emerald-300 px-3 py-2 rounded-xl overflow-x-auto">
+                chmod +x Sarvestan*.AppImage
+              </code>
+            </div>
           </div>
         </div>
       </section>
@@ -842,21 +977,26 @@ export default function LandingPage() {
 
 
       {/* فوتر مینیمال و تمیز */}
-      <footer className="py-8 px-4 sm:px-6 border-t border-slate-200 bg-slate-50 text-xs text-slate-500">
-        <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-right">
+      <footer className="relative overflow-hidden py-8 px-4 sm:px-6 border-t border-slate-200 bg-slate-50 text-xs text-slate-500">
+        <img
+          src="./shamseh.webp"
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none select-none absolute -bottom-24 -left-20 w-56 aspect-square object-contain opacity-[0.18] md:opacity-95"
+        />
+        <div className="relative z-10 max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-right">
           <div className="flex items-center gap-2.5">
             <img src="./sarv-logo.png" alt="لوگو" className="w-6 h-6 object-contain" />
-            <span className="font-medium text-slate-700">پروژه آزاد سروستان • نگارش ۲.۲ فردوسی</span>
+            <span className="font-medium text-slate-700">پروژه آزاد سروستان • نگارش ۲.۳ اصفهان</span>
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-4">
-            <button
-              type="button"
-              onClick={() => setIsExtensionModalOpen(true)}
+            <a
+              href="#desktop-guide"
               className="text-[#10b981] hover:underline font-bold cursor-pointer"
             >
-              راهنمای نصب افزونه مرورگر
-            </button>
+              راهنمای نصب دسکتاپ
+            </a>
             <span className="opacity-30">•</span>
             <a
               href="https://t.me/s4rvest4n"
@@ -883,46 +1023,6 @@ export default function LandingPage() {
         </div>
       </footer>
 
-      {/* مودال آرشیو راهنمای افزونه مرورگر */}
-      <AnimatePresence>
-        {isExtensionModalOpen && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
-          >
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsExtensionModalOpen(false)}
-              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
-            />
-            <motion.div
-              initial={{ y: '100%', opacity: 0.5 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: '100%', opacity: 0.5 }}
-              transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-              className="relative z-10 w-full max-w-3xl rounded-t-3xl sm:rounded-3xl bg-white border border-slate-200 p-5 sm:p-6 shadow-2xl max-h-[85vh] overflow-y-auto no-scrollbar flex flex-col text-right"
-            >
-              <div className="flex items-center justify-between pb-3 border-b border-slate-200 mb-4 shrink-0">
-                <h3 className="text-base font-black text-slate-900">
-                  راهنمای رسمی نصب افزونه مرورگر کروم سروستان (رومیزی)
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setIsExtensionModalOpen(false)}
-                  className="w-8 h-8 rounded-full bg-slate-100 text-slate-500 hover:text-slate-900 grid place-items-center transition-colors cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <ExtensionArchiveGuide />
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
       {/* دیالوگ ریسپانسیو نصیریاب */}
       <AnimatePresence>
         {nasiryabDialog.open && (

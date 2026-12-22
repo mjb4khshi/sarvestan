@@ -5,6 +5,12 @@ node_modules/
 dist/
 *.apk
 *.aab
+*.exe
+*.sig
+*.dmg
+*.AppImage
+*.deb
+sarvestan-android/src-tauri/target/
 scratch/
 **/scratch/
 

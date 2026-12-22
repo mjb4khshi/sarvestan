@@ -16,6 +16,8 @@ import {
   Plus,
   Minus,
   Bot,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 import { getViewModel } from '../data/viewModel';
 import { toFaDigits } from '../utils/faDigits';
@@ -23,8 +25,12 @@ import OdometerNumber from '../components/OdometerNumber';
 import SarvCheckbox from '../components/SarvCheckbox';
 import GpaTrendGraph from '../components/GpaTrendGraph';
 import AiAdvisorPromptModal from '../components/AiAdvisorPromptModal';
+import ManualTranscriptModal from '../components/ManualTranscriptModal';
 import { getGpaStatusBadge } from '../utils/gpaBadge';
 import { subscribeStore } from '../services/behestan';
+import { getSnapshot, updatePart } from '../services/behestan/store';
+import { isManualProfileSession } from '../services/behestan/session';
+import { deleteManualTermFromSnapshot } from '../services/behestan/manualTranscripts';
 
 function scoreColor(scoreVal, status) {
   if (status === 'حذف اضطراری') {
@@ -51,9 +57,20 @@ function GradesScreen({ onNavigate }) {
   }, []);
 
   const vm = useMemo(() => getViewModel(), [storeVer]);
+  const isManual = useMemo(() => isManualProfileSession(), [storeVer]);
   const TERMS = useMemo(() => (vm.termsData?.length ? vm.termsData : []), [vm]);
   // ترم انتخاب‌شده — پیش‌فرض آخرین ترم جاری
   const [selectedTermId, setSelectedTermId] = useState(() => TERMS[0]?.id);
+  const [manualModal, setManualModal] = useState({ open: false, mode: 'add-term', termId: '', course: null });
+  const [confirmDeleteTerm, setConfirmDeleteTerm] = useState(false);
+
+  useEffect(() => {
+    if (TERMS.length && !TERMS.some((t) => t.id === selectedTermId)) {
+      setSelectedTermId(TERMS[0].id);
+    }
+    setConfirmDeleteTerm(false);
+  }, [TERMS, selectedTermId]);
+
   const activeTerm = useMemo(
     () => TERMS.find((t) => t.id === selectedTermId) || TERMS[0],
     [selectedTermId, TERMS],
@@ -269,24 +286,50 @@ function GradesScreen({ onNavigate }) {
   return (
     <div className="px-4 pt-4 space-y-4 mobile-pad-bottom">
       {TERMS.length === 0 ? (
-        <div className="sarv-card p-6 text-center">
-          <p className="text-[13px] font-bold text-base-content">کارنامه‌ای موجود نیست</p>
-          <p className="text-[12px] text-neutral mt-1">
-            بعد از همگام‌سازی با بهستان، نمرات اینجا نمایش داده می‌شود.
+        <div className="sarv-card p-6 text-center space-y-3">
+          <p className="text-[13.5px] font-bold text-base-content">
+            {isManual ? 'هنوز ترم یا نمره‌ای ثبت نکرده‌ای' : 'کارنامه‌ای موجود نیست'}
           </p>
+          <p className="text-[12px] text-neutral leading-relaxed">
+            {isManual
+              ? 'ترم‌های قبلی یا دروس ترم جاری را دستی اضافه کن تا معدل، نمودار روند و وضعیت چارت درسی به‌صورت خودکار محاسبه شود.'
+              : 'بعد از همگام‌سازی با بهستان، نمرات اینجا نمایش داده می‌شود.'}
+          </p>
+          {isManual && (
+            <button
+              type="button"
+              onClick={() => setManualModal({ open: true, mode: 'add-term', termId: '', course: null })}
+              className="btn btn-primary !py-2.5 !px-5 text-[12.5px] font-bold inline-flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" />
+              افزودن اولین ترم و نمره
+            </button>
+          )}
         </div>
       ) : (
       <>
       {/* انتخابگر تب‌های ترم‌های تحصیلی با انیمیشن جابجایی مستطیل زیرین (layoutId) */}
       <section className="space-y-1.5">
-        <div className="flex items-center justify-between px-1">
+        <div className="flex items-center justify-between px-1 gap-2">
           <span className="text-[12px] font-bold text-base-content flex items-center gap-1.5">
             <BookOpen className="w-4 h-4 text-primary" />
             انتخاب نیمسال تحصیلی
           </span>
-          <span className="text-[11px] text-neutral font-bold">
-            {toFaDigits(TERMS.length)} نیمسال موجود
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-neutral font-bold">
+              {toFaDigits(TERMS.length)} نیمسال موجود
+            </span>
+            {isManual && (
+              <button
+                type="button"
+                onClick={() => setManualModal({ open: true, mode: 'add-term', termId: activeTerm?.id || '', course: null })}
+                className="px-2.5 py-1 rounded-xl bg-primary-soft text-primary border border-primary/30 text-[10.5px] font-bold inline-flex items-center gap-1 hover:bg-primary/20 transition cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                ترم جدید
+              </button>
+            )}
+          </div>
         </div>
 
         {/* محفظه ثابت لبه‌گرد بیرونی با اسکرول داخلی عناصر و پیل متحرک GPU */}
@@ -334,13 +377,38 @@ function GradesScreen({ onNavigate }) {
         animate={{ opacity: 1, y: 0 }}
         className="sarv-card p-5 relative overflow-hidden border border-primary-soft"
       >
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-black px-2.5 py-1 rounded-xl bg-primary text-primary-content shadow-sm">
             {toFaDigits(activeTerm.name)}
           </span>
-          <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-lg bg-base-500/40 text-neutral">
-            {activeTerm.status}
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-lg bg-base-500/40 text-neutral">
+              {activeTerm.status}
+            </span>
+            {isManual && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!confirmDeleteTerm) {
+                    setConfirmDeleteTerm(true);
+                    return;
+                  }
+                  const patch = deleteManualTermFromSnapshot(getSnapshot() || {}, activeTerm.id);
+                  updatePart(patch);
+                  setConfirmDeleteTerm(false);
+                }}
+                className={`px-2 py-0.5 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 transition cursor-pointer ${
+                  confirmDeleteTerm
+                    ? 'bg-danger text-white shadow-sm'
+                    : 'bg-danger-soft text-danger border border-danger/20'
+                }`}
+                title="حذف این ترم دستی"
+              >
+                <Trash2 className="w-3 h-3" />
+                {confirmDeleteTerm ? 'تأیید حذف ترم' : 'حذف ترم'}
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="mt-4 flex items-end justify-between">
@@ -388,10 +456,10 @@ function GradesScreen({ onNavigate }) {
       <button
         type="button"
         onClick={() => setAiModalOpen(true)}
-        className="w-full sarv-card p-3.5 flex items-center justify-between gap-3 border border-base-500/35 hover:border-primary/40 bg-base-500/10 hover:bg-base-500/20 text-right transition-all cursor-pointer group"
+        className="w-full sarv-card p-3.5 flex items-center justify-between gap-3 border border-base-500/35 hover:border-info/40 bg-base-500/10 hover:bg-base-500/20 text-right transition-all cursor-pointer group"
       >
         <div className="flex items-center gap-3 min-w-0">
-          <span className="w-9 h-9 rounded-2xl bg-primary-soft text-primary grid place-items-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
+          <span className="w-9 h-9 rounded-2xl bg-info-soft text-info grid place-items-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
             <Bot className="w-5 h-5" />
           </span>
           <div className="min-w-0">
@@ -399,7 +467,7 @@ function GradesScreen({ onNavigate }) {
               <p className="text-[13px] font-bold text-base-content truncate">
                 مشاوره تحصیلی با هوش مصنوعی
               </p>
-              <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-primary-soft text-primary shrink-0 whitespace-nowrap">
+              <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-info-soft text-info shrink-0 whitespace-nowrap">
                 پرامپت هوشمند
               </span>
             </div>
@@ -408,7 +476,7 @@ function GradesScreen({ onNavigate }) {
             </p>
           </div>
         </div>
-        <ChevronLeft className="w-4 h-4 text-neutral shrink-0 group-hover:text-primary transition-colors" />
+        <ChevronLeft className="w-4 h-4 text-neutral shrink-0 group-hover:text-info transition-colors" />
       </button>
 
       {/* ابزار محاسبه‌گر معدل کل و معدل ترم — فقط برای آخرین ترم تحصیلی */}
@@ -645,14 +713,33 @@ function GradesScreen({ onNavigate }) {
 
       {/* عناوین دروس و کارنامه رسمی برای ترم انتخابی */}
       <section className="space-y-2.5">
-        <div className="flex items-center justify-between px-1">
+        <div className="flex items-center justify-between px-1 gap-2">
           <h3 className="text-[13.5px] font-bold text-base-content flex items-center gap-1.5">
             <Award className="w-4 h-4 text-primary" />
             نمرات ثبت‌شده ({toFaDigits(activeTerm.shortName)})
           </h3>
-          <span className="text-[11px] text-neutral font-mono font-bold">
-            {toFaDigits(activeTerm.courses.length)} عنوان درس
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-neutral font-mono font-bold">
+              {toFaDigits(activeTerm.courses.length)} عنوان درس
+            </span>
+            {isManual && (
+              <button
+                type="button"
+                onClick={() =>
+                  setManualModal({
+                    open: true,
+                    mode: 'add-course',
+                    termId: activeTerm.id,
+                    course: null,
+                  })
+                }
+                className="px-2.5 py-1 rounded-xl bg-primary-soft text-primary border border-primary/30 text-[10.5px] font-bold inline-flex items-center gap-1 hover:bg-primary/20 transition cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                افزودن درس
+              </button>
+            )}
+          </div>
         </div>
 
         {activeTerm.courses.map((g, i) => (
@@ -693,7 +780,32 @@ function GradesScreen({ onNavigate }) {
             </div>
 
             {/* جعبه نمره سالید */}
-            <div className="text-left shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isManual && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setManualModal({
+                      open: true,
+                      mode: 'edit-course',
+                      termId: activeTerm.id,
+                      course: {
+                        id: g.rawId || g.id,
+                        code: g.rawCode || '',
+                        name: g.course,
+                        units: g.unit,
+                        score: g.score,
+                        regStatus: g.regStatus,
+                      },
+                    })
+                  }
+                  className="w-8 h-8 rounded-xl bg-base-500/20 hover:bg-primary-soft text-neutral hover:text-primary grid place-items-center transition cursor-pointer"
+                  aria-label="ویرایش نمره درس"
+                  title="ویرایش نمره و وضعیت درس"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              )}
               <div
                 className={`min-w-[56px] px-2.5 py-1 rounded-xl border text-center font-mono text-[15px] sarv-privacy ${scoreColor(
                   g.score,
@@ -710,8 +822,24 @@ function GradesScreen({ onNavigate }) {
       )}
 
       <p className="text-center text-[10.5px] text-neutral pt-1 pb-2">
-        اطلاعات مستقیماً از فرم ۷۹ بهستان واکشی شده و کاملاً با توکن‌های سرو هماهنگ است
+        {isManual
+          ? 'سوابق تحصیلی و نمرات به‌صورت دستی و محلی ذخیره می‌شوند و در چارت درسی هم اعمال می‌شوند'
+          : 'اطلاعات مستقیماً از فرم ۷۹ بهستان واکشی شده و کاملاً با توکن‌های سرو هماهنگ است'}
       </p>
+
+      {/* مودال افزودن/ویرایش ترم و نمره دستی (فقط در پروفایل آزاد) */}
+      {isManual && (
+        <ManualTranscriptModal
+          isOpen={manualModal.open}
+          mode={manualModal.mode}
+          initialTermId={manualModal.termId}
+          initialCourse={manualModal.course}
+          onClose={() => setManualModal((prev) => ({ ...prev, open: false }))}
+          onSaved={(savedTermId) => {
+            if (savedTermId) setSelectedTermId(savedTermId);
+          }}
+        />
+      )}
 
       {/* مودال پرامپت مشاوره تحصیلی هوش مصنوعی */}
       <AiAdvisorPromptModal

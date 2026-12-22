@@ -1,5 +1,5 @@
 import { getAppPlatformBadge } from '../utils/platformBadge';
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -36,6 +36,18 @@ export default function TopBar({ title, onBack }) {
   const batmanTimerRef = useRef(null);
   const batmanIntervalRef = useRef(null);
   const batmanTriggeredRef = useRef(false);
+
+  // اتصال دکمه‌های سایدبار دسکتاپ به مودال تم و اعلانات
+  useEffect(() => {
+    const onOpenTheme = () => setThemeSheetOpen(true);
+    const onOpenNotif = () => setNotifySheetOpen(true);
+    window.addEventListener('sarvestan-open-theme-picker', onOpenTheme);
+    window.addEventListener('sarvestan-open-notifications', onOpenNotif);
+    return () => {
+      window.removeEventListener('sarvestan-open-theme-picker', onOpenTheme);
+      window.removeEventListener('sarvestan-open-notifications', onOpenNotif);
+    };
+  }, []);
 
   const startBatmanHold = (e) => {
     batmanTriggeredRef.current = false;

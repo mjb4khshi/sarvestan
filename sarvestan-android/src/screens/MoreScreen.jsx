@@ -706,7 +706,7 @@ function MoreScreen({
 
 
   const INVITE_TEXT =
-    'سلام!\nدیدم هنوز داری با سامانه بهستان کلنجار میری، گفتم سروستان رو بهت معرفی کنم\n\nاپلیکیشن هوشمند دانشجویان (نسخه جدید ۲.۲ فردوسی):\n• کارکرد کاملاً آفلاین برنامه کلاسی و امتحانات\n• ۳ ویجت زنده و هوشمند برای صفحه اصلی گوشی\n• تایپوگرافی جذاب آراد نقاط ۲ (Dots 2)\n• تم اصیل ایرانی روشن و دارک\n• پشتیبانی کامل از دانشجویان کهاد (دورشته‌ای)\n• حالت سکوت خودکار گوشی سر کلاس (DND)\n• یادآور هفتگی رزرو غذای سماد\n• کارنامه، محاسبه‌گر معدل و تحلیل بدهی شهریه\n• ۱۰۰٪ امن، بدون واسطه و بدون نیاز به سرور یا فیلترشکن\n\nدانلود مستقیم نسخه اندروید و افزونه مرورگر:\nhttps://mjb4khshi.github.io/sarvestan';
+    'سلام!\nدیدم هنوز داری با سامانه بهستان کلنجار میری، گفتم سروستان رو بهت معرفی کنم\n\nاپلیکیشن هوشمند دانشجویان (نسخه جدید ۲.۳ اصفهان):\n• کارکرد کاملاً آفلاین برنامه کلاسی و امتحانات\n• ۳ ویجت زنده و هوشمند برای صفحه اصلی گوشی\n• تایپوگرافی جذاب آراد نقاط ۲ (Dots 2)\n• تم اصیل ایرانی روشن و دارک\n• پشتیبانی کامل از دانشجویان کهاد (دورشته‌ای)\n• حالت سکوت خودکار گوشی سر کلاس (DND)\n• یادآور هفتگی رزرو غذای سماد\n• کارنامه، محاسبه‌گر معدل و تحلیل بدهی شهریه\n• ۱۰۰٪ امن، بدون واسطه و بدون نیاز به سرور یا فیلترشکن\n\nدانلود مستقیم نسخه اندروید و نسخه ویندوز:\nhttps://mjb4khshi.github.io/sarvestan';
 
   const handleCopyInvite = () => {
     navigator.clipboard?.writeText(INVITE_TEXT);
@@ -928,9 +928,6 @@ function MoreScreen({
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <p className="text-[13.5px] font-bold text-base-content truncate">واحدا</p>
-                  <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-primary-soft text-primary border border-primary-soft shrink-0 whitespace-nowrap">
-                    دستیار هوشمند انتخاب واحد
-                  </span>
                 </div>
                 <p className="text-[10.5px] text-neutral mt-0.5">
                   چینش خودکار، پیش‌نیازها، جدول هفتگی، حالت اضطرار و اشتراک با دوستان
@@ -947,7 +944,7 @@ function MoreScreen({
             className="w-full flex items-center justify-between gap-3 p-3.5 text-right hover:bg-base-500/25 active:bg-base-500/40 transition-colors cursor-pointer group"
           >
             <div className="flex items-start gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl grid place-items-center shrink-0 bg-primary-soft text-primary border border-primary-soft mt-0.5 group-hover:scale-105 transition-transform">
+              <span className="w-9 h-9 rounded-xl grid place-items-center shrink-0 bg-primary-soft text-primary mt-0.5 group-hover:scale-105 transition-transform">
                 <svg
                   viewBox="0 0 261.778 284.888"
                   className="w-5 h-5 drop-shadow-xs"
@@ -963,9 +960,6 @@ function MoreScreen({
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <p className="text-[13.5px] font-bold text-base-content truncate">مهستان</p>
-                  <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-secondary-soft text-secondary border border-secondary-soft shrink-0 whitespace-nowrap">
-                    سامانه مودل و تکالیف
-                  </span>
                 </div>
                 <p className="text-[10.5px] text-neutral mt-0.5">
                   تکالیف آنلاین، کوییزها، نمرات و ارتباط مستقیم کلاسی مودل
@@ -981,15 +975,12 @@ function MoreScreen({
             className="w-full flex items-center justify-between gap-3 p-3.5 text-right hover:bg-base-500/25 active:bg-base-500/40 transition-colors cursor-pointer group"
           >
             <div className="flex items-start gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl grid place-items-center shrink-0 bg-primary-soft text-primary border border-primary-soft mt-0.5 group-hover:scale-105 transition-transform">
+              <span className="w-9 h-9 rounded-xl grid place-items-center shrink-0 bg-info-soft text-info mt-0.5 group-hover:scale-105 transition-transform">
                 <Bot className="w-4.5 h-4.5" />
               </span>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <p className="text-[13.5px] font-bold text-base-content truncate">متن برای هوش مصنوعی</p>
-                  <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-primary-soft text-primary border border-primary-soft shrink-0 whitespace-nowrap">
-                    مشاور تحصیلی
-                  </span>
                 </div>
                 <p className="text-[10.5px] text-neutral mt-0.5">
                   تولید پرامپت معدل، سوابق و برنامه برای ChatGPT، Claude و Gemini
@@ -1006,7 +997,7 @@ function MoreScreen({
             className="w-full flex items-center justify-between gap-3 p-3.5 text-right hover:bg-base-500/25 active:bg-base-500/40 transition-colors cursor-pointer"
           >
             <div className="flex items-start gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl grid place-items-center shrink-0 bg-success-soft text-success border border-success-soft mt-0.5">
+              <span className="w-9 h-9 rounded-xl grid place-items-center shrink-0 bg-success-soft text-success mt-0.5">
                 <CreditCard className="w-4.5 h-4.5" />
               </span>
               <div className="min-w-0">
@@ -1015,8 +1006,8 @@ function MoreScreen({
                   <span
                     className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded-md ${
                       vm.finance?.isPaid
-                        ? 'bg-success-soft text-success border border-success-soft'
-                        : 'bg-danger-soft text-danger border border-danger-soft'
+                        ? 'bg-success-soft text-success'
+                        : 'bg-danger-soft text-danger'
                     }`}
                   >
                     {vm.finance?.isPaid
@@ -1042,15 +1033,12 @@ function MoreScreen({
               className="w-full flex items-center justify-between gap-3 p-3.5 text-right hover:bg-base-500/25 active:bg-base-500/40 transition-colors"
             >
               <div className="flex items-start gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl grid place-items-center shrink-0 bg-primary-soft text-primary border border-primary-soft mt-0.5">
+                <span className="w-9 h-9 rounded-xl grid place-items-center shrink-0 bg-primary-soft text-primary mt-0.5">
                   <BellRing className="w-4.5 h-4.5" />
                 </span>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <p className="text-[13.5px] font-bold text-base-content truncate">تنظیم یادآور و آلارم کلاس‌ها</p>
-                    <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-primary-soft text-primary border border-primary-soft shrink-0 whitespace-nowrap">
-                      نوتیفیکیشن و ساعت
-                    </span>
                   </div>
                   <p className="text-[10.5px] text-neutral mt-0.5">اعلان پیش از شروع، آلارم هفتگی و یادآور غذای سماد</p>
                 </div>
@@ -1066,19 +1054,18 @@ function MoreScreen({
             className="w-full flex items-center justify-between gap-3 p-3.5 text-right hover:bg-base-500/25 active:bg-base-500/40 transition-colors cursor-pointer"
           >
             <div className="flex items-start gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl grid place-items-center shrink-0 bg-accent-soft text-accent border border-accent-soft mt-0.5">
+              <span className="w-9 h-9 rounded-xl grid place-items-center shrink-0 bg-accent-soft text-accent mt-0.5">
                 <BookOpenCheck className="w-4.5 h-4.5" />
               </span>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <p className="text-[13.5px] font-bold text-base-content truncate">چارت و وضعیت دروس</p>
-                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-500 border border-amber-500/25">
-                    آزمایشی
-                  </span>
-                  <span className="text-[9.5px] font-bold px-1.5 py-0.2 rounded-md bg-accent-soft text-accent">
-                    {toFaDigits(CURRICULUM?.passedCredits ?? 0)} از{' '}
-                    {toFaDigits(CURRICULUM?.totalCredits || '')} واحد
-                  </span>
+                  {Number(CURRICULUM?.totalCredits) > 0 && (
+                    <span className="text-[9.5px] font-bold px-1.5 py-0.2 rounded-md bg-accent-soft text-accent">
+                      {toFaDigits(CURRICULUM?.passedCredits ?? 0)} از{' '}
+                      {toFaDigits(CURRICULUM.totalCredits)} واحد
+                    </span>
+                  )}
                 </div>
                 <p className="text-[10.5px] text-neutral mt-0.5">پیش‌نیازها، سرفصل و دروس باقیمانده</p>
               </div>
@@ -1092,7 +1079,7 @@ function MoreScreen({
 
       {/* ۴. لینک‌های سروستان و دسترسی به وب و دسکتاپ */}
       <section className="space-y-1.5">
-        <h3 className="text-[12.5px] font-bold text-neutral px-1">سروستان در بستر وب و افزونه</h3>
+        <h3 className="text-[12.5px] font-bold text-neutral px-1">سروستان در بستر وب و دسکتاپ</h3>
         <div className="sarv-card overflow-visible relative z-30 divide-y divide-base-500/30">
           {/* سایت سروستان */}
           <button
@@ -1125,17 +1112,14 @@ function MoreScreen({
                 </svg>
               </span>
               <div className="min-w-0">
-                <p className="text-[13.5px] font-bold text-base-content flex items-center gap-1.5">
-                  <span>کانال تلگرام سروستان</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-md bg-sky-500/15 text-sky-500 font-bold">@s4rvest4n</span>
-                </p>
+                <p className="text-[13.5px] font-bold text-base-content">کانال تلگرام سروستان</p>
                 <p className="text-[10.5px] text-neutral mt-0.5">t.me/s4rvest4n · اخبار آپدیت‌ها و اطلاعیه‌ها</p>
               </div>
             </div>
             <ExternalLink className="w-4 h-4 text-neutral shrink-0" />
           </button>
 
-          {/* دانلود افزونه دسکتاپ */}
+          {/* دانلود نسخه ویندوز و رومیزی */}
           <button
             type="button"
             onClick={() => window.open('https://github.com/mjb4khshi/sarvestan/releases', '_blank')}
@@ -1146,8 +1130,8 @@ function MoreScreen({
                 <Download className="w-4.5 h-4.5" />
               </span>
               <div className="min-w-0">
-                <p className="text-[13.5px] font-bold text-base-content">دانلود افزونه دسکتاپ سروستان</p>
-                <p className="text-[10.5px] text-neutral mt-0.5">قابل نصب روی کروم، اج و فایرفاکس</p>
+                <p className="text-[13.5px] font-bold text-base-content">دانلود نسخه ویندوز و رومیزی سروستان</p>
+                <p className="text-[10.5px] text-neutral mt-0.5">اپلیکیشن مستقل دسکتاپ (ویندوز، مک و لینوکس)</p>
               </div>
             </div>
             <ExternalLink className="w-4 h-4 text-neutral shrink-0" />
@@ -1242,9 +1226,6 @@ function MoreScreen({
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <p className="text-[13.5px] font-bold text-base-content">چیدمان و ویجت‌های میزکار</p>
-                  <span className="text-[9.5px] font-bold px-1.5 py-0.2 rounded-full bg-primary-soft text-primary">
-                    جدید
-                  </span>
                 </div>
                 <p className="text-[10.5px] text-neutral mt-0.5">
                   تغییر ترتیب، حذف و اضافه کردن کارت‌های صفحه میزکار
@@ -1497,7 +1478,7 @@ function MoreScreen({
         <div className="flex items-center justify-between px-1">
           <h3 className="text-[12.5px] font-bold text-neutral">نسخه و به‌روزرسانی</h3>
           <span className="text-[11px] font-semibold text-neutral/70 font-mono">
-            ۲.۱ تهران
+            ۲.۳ اصفهان
           </span>
         </div>
         <div className="sarv-card overflow-hidden">
@@ -1557,8 +1538,8 @@ function MoreScreen({
                     : updateState.error
                     ? `${updateState.error} — کلیک برای تلاش دوباره`
                     : updateState.checked
-                    ? `نسخه ۲.۲ فردوسی آخرین نگارش منتشرشده است `
-                    : `نسخه کنونی: ۲.۲ فردوسی · کلیک برای بررسی`}
+                    ? `نسخه ۲.۳ اصفهان آخرین نگارش منتشرشده است `
+                    : `نسخه کنونی: ۲.۳ اصفهان · کلیک برای بررسی`}
                 </p>
               </div>
             </div>
@@ -1707,7 +1688,7 @@ function MoreScreen({
           طراحی و توسعه توسط <span className="font-mono font-bold text-base-content">@mjb4khshi</span> با چای و حوصله بسیار 
         </p>
         <p className="text-[10px] text-neutral/60 font-mono">
-          نسخه {toFaDigits('2.2')} فردوسی سروستان {getAppPlatformBadge()} · Sarv UI
+          نسخه {toFaDigits('2.3')} اصفهان سروستان {getAppPlatformBadge()} · Sarv UI
         </p>
       </div>
 
@@ -1803,7 +1784,7 @@ function MoreScreen({
                 <div className="sarv-card p-3.5 bg-base-500/15 border border-dashed border-base-500/40 text-[12px] leading-relaxed">
                   <p className="text-base-content font-bold mb-2 flex items-center justify-between">
                     <span>متن آماده برای ارسال:</span>
-                    <span className="text-[10px] text-accent font-mono font-bold bg-accent/15 px-2 py-0.5 rounded-full">نسخه ۲.۲ فردوسی</span>
+                    <span className="text-[10px] text-accent font-mono font-bold bg-accent/15 px-2 py-0.5 rounded-full">نسخه ۲.۳ اصفهان</span>
                   </p>
                   <p className="text-neutral select-all whitespace-pre-wrap font-sans text-[11.5px] leading-relaxed">
                     {INVITE_TEXT}
@@ -1991,11 +1972,11 @@ function MoreScreen({
                       <span>شورای هماهنگی سروستان</span>
                     </p>
                     <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-primary-soft text-primary border border-primary/25">
-                      ۶ دانشگاه همکار
+                      ۸ دانشگاه همکار
                     </span>
                   </div>
                   <p className="text-[11.5px] text-neutral leading-relaxed">
-                    شورای هماهنگی سروستان متشکل از جمعی از دانشجویان دانشگاه‌های خواجه نصیر، شهید بهشتی، علم و صنعت، تهران، صنعتی امیرکبیر و تربیت دبیر شهید رجایی است که با هدف ارتقا، همفکری و هماهنگی گسترش زیست‌بوم سروستان در میان دانشگاه‌ها فعالیت می‌کند.
+                    شورای هماهنگی سروستان متشکل از جمعی از دانشجویان دانشگاه‌های خواجه نصیر، شهید بهشتی، علم و صنعت، تهران، صنعتی امیرکبیر، تربیت دبیر شهید رجایی، صنعتی اصفهان و شاهد است که با هدف ارتقا، همفکری و هماهنگی گسترش زیست‌بوم سروستان در میان دانشگاه‌ها فعالیت می‌کند.
                   </p>
 
                   <div className="space-y-1.5 pt-1">
@@ -2007,6 +1988,8 @@ function MoreScreen({
                       { name: 'محمدسجاد زنگنه', role: 'نماینده شورا', uni: 'شهید بهشتی' },
                       { name: 'مهدی خسروی', role: 'نماینده شورا', uni: 'تربیت دبیر شهید رجایی' },
                       { name: 'محمدرضا اسفندیار', role: 'نماینده شورا', uni: 'علم و صنعت' },
+                      { name: 'یاسین بیهقی', role: 'نماینده شورا', uni: 'صنعتی اصفهان' },
+                      { name: 'والارضا نصیری', role: 'نماینده شورا', uni: 'شاهد' },
                     ].map((m, idx) => (
                       <div
                         key={idx}
@@ -2029,7 +2012,7 @@ function MoreScreen({
                   <span>
                     طراحی و توسعه: <strong className="text-base-content font-mono font-bold">@mjb4khshi</strong>
                   </span>
-                  <span className="font-mono">۲.۱ تهران</span>
+                  <span className="font-mono">۲.۳ اصفهان</span>
                 </div>
               </div>
             </motion.div>

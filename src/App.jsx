@@ -6,6 +6,18 @@ import { fetchOfferedCourses102 } from './services/behestan/client';
 
 const VahedaApp = lazy(() => import('./vaheda/VahedaApp'));
 const YaldaFalPage = lazy(() => import('./components/YaldaFalPage'));
+const ScheduleScreen = lazy(() => import('./screens/ScheduleScreen'));
+const GradesScreen = lazy(() => import('./screens/GradesScreen'));
+const StudyScreen = lazy(() => import('./screens/StudyScreen'));
+const MoreScreen = lazy(() => import('./screens/MoreScreen'));
+const CurriculumChartModal = lazy(() => import('./components/CurriculumChartModal'));
+const FinanceModal = lazy(() => import('./components/FinanceModal'));
+const StoryPreviewScreen = lazy(() => import('./screens/StoryPreviewScreen'));
+const WidgetPreviewScreen = lazy(() => import('./screens/WidgetPreviewScreen'));
+const LandingPage = lazy(() => import('./components/LandingPage'));
+const CommandPalette = lazy(() => import('./components/CommandPalette'));
+const WebConnectGate = lazy(() => import('./components/WebConnectGate'));
+const AnimatedQrExportModal = lazy(() => import('./components/AnimatedQrExportModal'));
 import { getAnimationLevel } from './services/animationSettings';
 import { ThemeProvider } from './context/ThemeContext';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -14,16 +26,8 @@ import TopBar from './components/TopBar';
 import BottomNav from './components/BottomNav';
 import SideNav from './components/SideNav';
 import HomeScreen from './screens/HomeScreen';
-import ScheduleScreen from './screens/ScheduleScreen';
-import GradesScreen from './screens/GradesScreen';
-import CurriculumChartModal from './components/CurriculumChartModal';
-import FinanceModal from './components/FinanceModal';
 import { getViewModel } from './data/viewModel';
-import StudyScreen from './screens/StudyScreen';
-import MoreScreen from './screens/MoreScreen';
 import LoginScreen from './screens/LoginScreen';
-import StoryPreviewScreen from './screens/StoryPreviewScreen';
-import WidgetPreviewScreen from './screens/WidgetPreviewScreen';
 import { extractSsoCodeFromUrl, completeCentralSsoLogin } from './services/behestan/login';
 import { useSarvestanData } from './hooks/useSarvestanData';
 import {
@@ -44,10 +48,6 @@ import { initExtensionBridge, isBehestanOverlay } from './services/extensionBrid
 import { initMehestanBridge } from './services/mehestanBridge';
 import { isExtensionRuntime } from './services/extensionRuntime';
 import ExtensionConnectGate from './components/ExtensionConnectGate';
-import WebConnectGate from './components/WebConnectGate';
-import AnimatedQrExportModal from './components/AnimatedQrExportModal';
-import LandingPage from './components/LandingPage';
-import CommandPalette from './components/CommandPalette';
 import CelebrationBanner from './components/CelebrationBanner';
 import PurePersianRuntime from './components/PurePersianRuntime';
 import { togglePrivacyMode, usePrivacyMode } from './services/privacyMode';
@@ -396,30 +396,40 @@ function Shell() {
                   )}
                   {visitedTabs.has('schedule') && (
                     <div className={tab === 'schedule' ? `block ${tabAnim}` : 'hidden'}>
-                      <ScheduleScreen
-                        initialView={scheduleDefaultView}
-                        onViewChange={setScheduleDefaultView}
-                      />
+                      <Suspense fallback={null}>
+                        <ScheduleScreen
+                          initialView={scheduleDefaultView}
+                          onViewChange={setScheduleDefaultView}
+                        />
+                      </Suspense>
                     </div>
                   )}
                   {visitedTabs.has('grades') && (
                     <div className={tab === 'grades' ? `block ${tabAnim}` : 'hidden'}>
-                      <GradesScreen onNavigate={handleNavigate} />
+                      <Suspense fallback={null}>
+                        <GradesScreen onNavigate={handleNavigate} />
+                      </Suspense>
                     </div>
                   )}
                   {visitedTabs.has('study') && (
                     <div className={tab === 'study' ? `block ${tabAnim}` : 'hidden'}>
-                      <StudyScreen onNavigate={handleNavigate} />
+                      <Suspense fallback={null}>
+                        <StudyScreen onNavigate={handleNavigate} />
+                      </Suspense>
                     </div>
                   )}
                   {visitedTabs.has('more') && (
                     <div className={tab === 'more' ? `block ${tabAnim}` : 'hidden'}>
-                      <MoreScreen onNavigate={handleNavigate} />
+                      <Suspense fallback={null}>
+                        <MoreScreen onNavigate={handleNavigate} />
+                      </Suspense>
                     </div>
                   )}
                   {tab === 'widgets' && (
                     <div className={tabAnim}>
-                      <WidgetPreviewScreen onBack={() => changeTabWithDirection('more')} />
+                      <Suspense fallback={null}>
+                        <WidgetPreviewScreen onBack={() => changeTabWithDirection('more')} />
+                      </Suspense>
                     </div>
                   )}
                 </>
@@ -429,19 +439,27 @@ function Shell() {
         </div>
 
         {/* مودال چارت تحصیلی در سطح سراسری برنامه */}
-        <CurriculumChartModal
-          isOpen={chartModalOpen}
-          onClose={() => setChartModalOpen(false)}
-          curriculumState={vm?.curriculum}
-          student={vm?.student}
-        />
+        {chartModalOpen && (
+          <Suspense fallback={null}>
+            <CurriculumChartModal
+              isOpen={chartModalOpen}
+              onClose={() => setChartModalOpen(false)}
+              curriculumState={vm?.curriculum}
+              student={vm?.student}
+            />
+          </Suspense>
+        )}
 
         {/* مودال امور مالی و شهریه در سطح سراسری برنامه */}
-        <FinanceModal
-          isOpen={financeModalOpen}
-          onClose={() => setFinanceModalOpen(false)}
-          onNavigate={handleNavigate}
-        />
+        {financeModalOpen && (
+          <Suspense fallback={null}>
+            <FinanceModal
+              isOpen={financeModalOpen}
+              onClose={() => setFinanceModalOpen(false)}
+              onNavigate={handleNavigate}
+            />
+          </Suspense>
+        )}
 
         {/* مینی‌اپ ایزوله «واحدا» (دستیار انتخاب واحد) با بارگذاری تنبل */}
         {FEATURES.vaheda && vahedaOpen && (
@@ -459,11 +477,15 @@ function Shell() {
         )}
 
         {/* پالت جستجوی سریع سراسری */}
-        <CommandPalette
-          isOpen={paletteOpen}
-          onClose={() => setPaletteOpen(false)}
-          onNavigate={handleNavigate}
-        />
+        {paletteOpen && (
+          <Suspense fallback={null}>
+            <CommandPalette
+              isOpen={paletteOpen}
+              onClose={() => setPaletteOpen(false)}
+              onNavigate={handleNavigate}
+            />
+          </Suspense>
+        )}
 
         <CelebrationBanner />
 
@@ -511,7 +533,9 @@ export default function App() {
       return (
         <ErrorBoundary>
           <ThemeProvider>
-            <StoryPreviewScreen onBack={() => { window.location.href = '/'; }} />
+            <Suspense fallback={null}>
+              <StoryPreviewScreen onBack={() => { window.location.href = '/'; }} />
+            </Suspense>
           </ThemeProvider>
         </ErrorBoundary>
       );
@@ -521,7 +545,9 @@ export default function App() {
       return (
         <ErrorBoundary>
           <ThemeProvider>
-            <WidgetPreviewScreen onBack={() => { window.location.href = '/'; }} />
+            <Suspense fallback={null}>
+              <WidgetPreviewScreen onBack={() => { window.location.href = '/'; }} />
+            </Suspense>
           </ThemeProvider>
         </ErrorBoundary>
       );
@@ -550,7 +576,9 @@ export default function App() {
       return (
         <ErrorBoundary>
           <ThemeProvider>
-            <WebConnectGate forceShow={true} />
+            <Suspense fallback={null}>
+              <WebConnectGate forceShow={true} />
+            </Suspense>
           </ThemeProvider>
         </ErrorBoundary>
       );
@@ -575,7 +603,11 @@ export default function App() {
       window.location.hostname.startsWith('10.')
     );
     if (qs.has('landing')) {
-      return <LandingPage />;
+      return (
+        <Suspense fallback={null}>
+          <LandingPage />
+        </Suspense>
+      );
     }
 
     const forceApp = qs.has('app') || qs.has('android');
@@ -588,7 +620,11 @@ export default function App() {
         window.navigator?.standalone === true
       );
       if (!isStandalone && !qs.has('web')) {
-        return <LandingPage />;
+        return (
+          <Suspense fallback={null}>
+            <LandingPage />
+          </Suspense>
+        );
       }
     }
   } catch {}
@@ -615,7 +651,9 @@ export default function App() {
           {isExtensionRuntime() ? (
             <ExtensionConnectGate />
           ) : !isAndroidMode ? (
-            <WebConnectGate />
+            <Suspense fallback={null}>
+              <WebConnectGate />
+            </Suspense>
           ) : (
             <LoginGate />
           )}
@@ -623,10 +661,14 @@ export default function App() {
           <DataBootstrap />
           <PurePersianRuntime />
           <Shell />
-          <AnimatedQrExportModal
-            isOpen={globalExportOpen}
-            onClose={() => setGlobalExportOpen(false)}
-          />
+          {globalExportOpen && (
+            <Suspense fallback={null}>
+              <AnimatedQrExportModal
+                isOpen={globalExportOpen}
+                onClose={() => setGlobalExportOpen(false)}
+              />
+            </Suspense>
+          )}
         </div>
       </ThemeProvider>
     </ErrorBoundary>

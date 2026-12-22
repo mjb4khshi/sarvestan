@@ -5,23 +5,26 @@ import { extractVahedaShareTokenFromUrl } from './vaheda/engine/shareLink';
 import { fetchOfferedCourses102 } from './services/behestan/client';
 
 const VahedaApp = lazy(() => import('./vaheda/VahedaApp'));
+const ScheduleScreen = lazy(() => import('./screens/ScheduleScreen'));
+const GradesScreen = lazy(() => import('./screens/GradesScreen'));
+const StudyScreen = lazy(() => import('./screens/StudyScreen'));
+const MoreScreen = lazy(() => import('./screens/MoreScreen'));
+const CurriculumChartModal = lazy(() => import('./components/CurriculumChartModal'));
+const FinanceModal = lazy(() => import('./components/FinanceModal'));
+const StoryPreviewScreen = lazy(() => import('./screens/StoryPreviewScreen'));
+const WidgetPreviewScreen = lazy(() => import('./screens/WidgetPreviewScreen'));
+const CommandPalette = lazy(() => import('./components/CommandPalette'));
+const AnimatedQrExportModal = lazy(() => import('./components/AnimatedQrExportModal'));
 import { getAnimationLevel } from './services/animationSettings';
 import { ThemeProvider } from './context/ThemeContext';
 import ErrorBoundary from './components/ErrorBoundary';
 import DataBootstrap from './components/DataBootstrap';
 import TopBar from './components/TopBar';
 import BottomNav from './components/BottomNav';
+import { DesktopTitleBar, DesktopSidebar, DesktopWorkspaceHeader } from './components/DesktopShell';
 import HomeScreen from './screens/HomeScreen';
-import ScheduleScreen from './screens/ScheduleScreen';
-import GradesScreen from './screens/GradesScreen';
-import CurriculumChartModal from './components/CurriculumChartModal';
-import FinanceModal from './components/FinanceModal';
 import { getViewModel } from './data/viewModel';
-import StudyScreen from './screens/StudyScreen';
-import MoreScreen from './screens/MoreScreen';
 import LoginScreen from './screens/LoginScreen';
-import StoryPreviewScreen from './screens/StoryPreviewScreen';
-import WidgetPreviewScreen from './screens/WidgetPreviewScreen';
 import { extractSsoCodeFromUrl, completeCentralSsoLogin } from './services/behestan/login';
 import { useSarvestanData } from './hooks/useSarvestanData';
 import {
@@ -39,7 +42,6 @@ import { checkForUpdate, hasDismissedUpdate, dismissUpdate } from './services/up
 import { isBatNotifEnabled, scheduleBatNightNotification, initBatWebTimer } from './services/batMode';
 import { rearmIfEnabled } from './services/classAlarms';
 import { initMehestanBridge } from './services/mehestanBridge';
-import CommandPalette from './components/CommandPalette';
 import CelebrationBanner from './components/CelebrationBanner';
 import PurePersianRuntime from './components/PurePersianRuntime';
 import { togglePrivacyMode, usePrivacyMode } from './services/privacyMode';
@@ -138,6 +140,7 @@ function Shell() {
     return () => window.removeEventListener('sarvestan-open-vaheda', onOpenVaheda);
   }, []);
   const [financeModalOpen, setFinanceModalOpen] = useState(false);
+  const [qrExportOpen, setQrExportOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   usePrivacyMode();
   const [exitToast, setExitToast] = useState(false);
@@ -355,15 +358,46 @@ function Shell() {
     pointerStartRef.current = null;
   };
 
+  // میانبرهای کیبورد دسکتاپ: Alt+1..5 برای جابه‌جایی سریع بین تب‌ها
+  useEffect(() => {
+    const onDesktopKeys = (e) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      const idxMap = { '1': 'home', '2': 'schedule', '3': 'grades', '4': 'study', '5': 'more' };
+      const targetTab = idxMap[e.key];
+      if (targetTab) {
+        e.preventDefault();
+        changeTabWithDirection(targetTab);
+      }
+    };
+    window.addEventListener('keydown', onDesktopKeys);
+    return () => window.removeEventListener('keydown', onDesktopKeys);
+  }, [changeTabWithDirection]);
+
   return (
     <MotionConfig reducedMotion={animLevel === 0 ? 'always' : 'never'}>
-    <div className="min-h-full bg-base text-base-content selection:bg-primary/30 selection:text-primary">
-      <div className="mobile-shell min-h-screen relative flex flex-col justify-between">
-        <TopBar
-          title={TITLES[tab] || null}
-          onBack={showBack ? () => changeTabWithDirection('home') : undefined}
-          onNavigate={handleNavigate}
+    <div className="h-screen flex flex-col bg-base text-base-content selection:bg-primary/30 selection:text-primary overflow-hidden">
+      <DesktopTitleBar onOpenSearch={() => setPaletteOpen(true)} />
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        <DesktopSidebar
+          active={tab}
+          onChange={changeTabWithDirection}
+          onOpenExport={() => setQrExportOpen(true)}
         />
+        <div className="flex-1 min-w-0 overflow-y-auto overflow-x-clip">
+          <div className="mobile-shell lg:mx-auto lg:px-7 lg:py-5 min-h-full relative flex flex-col justify-between">
+            <DesktopWorkspaceHeader
+              title={TITLES[tab] || 'میزکار'}
+              onOpenSearch={() => setPaletteOpen(true)}
+              onOpenExport={() => setQrExportOpen(true)}
+              onNavigate={handleNavigate}
+            />
+            <div className="lg:hidden">
+              <TopBar
+                title={TITLES[tab] || null}
+                onBack={showBack ? () => changeTabWithDirection('home') : undefined}
+                onNavigate={handleNavigate}
+              />
+            </div>
 
         <div
           className="flex-1 flex flex-col min-w-0 overflow-x-clip touch-pan-y select-none"
@@ -383,30 +417,40 @@ function Shell() {
                   )}
                   {visitedTabs.has('schedule') && (
                     <div className={tab === 'schedule' ? `block ${tabAnim}` : 'hidden'}>
-                      <ScheduleScreen
-                        initialView={scheduleDefaultView}
-                        onViewChange={setScheduleDefaultView}
-                      />
+                      <Suspense fallback={null}>
+                        <ScheduleScreen
+                          initialView={scheduleDefaultView}
+                          onViewChange={setScheduleDefaultView}
+                        />
+                      </Suspense>
                     </div>
                   )}
                   {visitedTabs.has('grades') && (
                     <div className={tab === 'grades' ? `block ${tabAnim}` : 'hidden'}>
-                      <GradesScreen onNavigate={handleNavigate} />
+                      <Suspense fallback={null}>
+                        <GradesScreen onNavigate={handleNavigate} />
+                      </Suspense>
                     </div>
                   )}
                   {visitedTabs.has('study') && (
                     <div className={tab === 'study' ? `block ${tabAnim}` : 'hidden'}>
-                      <StudyScreen onNavigate={handleNavigate} />
+                      <Suspense fallback={null}>
+                        <StudyScreen onNavigate={handleNavigate} />
+                      </Suspense>
                     </div>
                   )}
                   {visitedTabs.has('more') && (
                     <div className={tab === 'more' ? `block ${tabAnim}` : 'hidden'}>
-                      <MoreScreen onNavigate={handleNavigate} />
+                      <Suspense fallback={null}>
+                        <MoreScreen onNavigate={handleNavigate} />
+                      </Suspense>
                     </div>
                   )}
                   {tab === 'widgets' && (
                     <div className={tabAnim}>
-                      <WidgetPreviewScreen onBack={() => changeTabWithDirection('more')} />
+                      <Suspense fallback={null}>
+                        <WidgetPreviewScreen onBack={() => changeTabWithDirection('more')} />
+                      </Suspense>
                     </div>
                   )}
                 </>
@@ -416,19 +460,27 @@ function Shell() {
         </div>
 
         {/* مودال چارت تحصیلی در سطح سراسری برنامه */}
-        <CurriculumChartModal
-          isOpen={chartModalOpen}
-          onClose={() => setChartModalOpen(false)}
-          curriculumState={vm?.curriculum}
-          student={vm?.student}
-        />
+        {chartModalOpen && (
+          <Suspense fallback={null}>
+            <CurriculumChartModal
+              isOpen={chartModalOpen}
+              onClose={() => setChartModalOpen(false)}
+              curriculumState={vm?.curriculum}
+              student={vm?.student}
+            />
+          </Suspense>
+        )}
 
         {/* مودال امور مالی و شهریه در سطح سراسری برنامه */}
-        <FinanceModal
-          isOpen={financeModalOpen}
-          onClose={() => setFinanceModalOpen(false)}
-          onNavigate={handleNavigate}
-        />
+        {financeModalOpen && (
+          <Suspense fallback={null}>
+            <FinanceModal
+              isOpen={financeModalOpen}
+              onClose={() => setFinanceModalOpen(false)}
+              onNavigate={handleNavigate}
+            />
+          </Suspense>
+        )}
 
         {/* مینی‌اپ ایزوله «واحدا» (دستیار انتخاب واحد) با بارگذاری تنبل */}
         {FEATURES.vaheda && vahedaOpen && (
@@ -446,11 +498,25 @@ function Shell() {
         )}
 
         {/* پالت جستجوی سریع سراسری */}
-        <CommandPalette
-          isOpen={paletteOpen}
-          onClose={() => setPaletteOpen(false)}
-          onNavigate={handleNavigate}
-        />
+        {paletteOpen && (
+          <Suspense fallback={null}>
+            <CommandPalette
+              isOpen={paletteOpen}
+              onClose={() => setPaletteOpen(false)}
+              onNavigate={handleNavigate}
+            />
+          </Suspense>
+        )}
+
+        {/* مودال اختصاصی انتقال داده‌ها به آیفون و نسخه وب (QR) */}
+        {qrExportOpen && (
+          <Suspense fallback={null}>
+            <AnimatedQrExportModal
+              isOpen={qrExportOpen}
+              onClose={() => setQrExportOpen(false)}
+            />
+          </Suspense>
+        )}
 
         <CelebrationBanner />
 
@@ -470,6 +536,8 @@ function Shell() {
         </AnimatePresence>
 
         <BottomNav active={tab} onChange={changeTabWithDirection} />
+          </div>
+        </div>
       </div>
     </div>
       </MotionConfig>
@@ -484,7 +552,9 @@ export default function App() {
       return (
         <ErrorBoundary>
           <ThemeProvider>
-            <StoryPreviewScreen onBack={() => { window.location.href = '/'; }} />
+            <Suspense fallback={null}>
+              <StoryPreviewScreen onBack={() => { window.location.href = '/'; }} />
+            </Suspense>
           </ThemeProvider>
         </ErrorBoundary>
       );
@@ -494,7 +564,9 @@ export default function App() {
       return (
         <ErrorBoundary>
           <ThemeProvider>
-            <WidgetPreviewScreen onBack={() => { window.location.href = '/'; }} />
+            <Suspense fallback={null}>
+              <WidgetPreviewScreen onBack={() => { window.location.href = '/'; }} />
+            </Suspense>
           </ThemeProvider>
         </ErrorBoundary>
       );

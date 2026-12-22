@@ -163,8 +163,8 @@ function HomeScreen({ onNavigate }) {
               {PROFILE_CARD_LAYOUT === 'row' ? (
                 /* دیزاین جدید: عکس مربعی لبه‌گرد در سمت راست + مشخصات در ادامه سمت چپ */
                 <div className="w-full flex items-stretch gap-3.5">
-                  {/* تصویر آواتار مربعی با گوشه‌های گرد */}
-                  <div className="relative shrink-0 w-[90px] h-[90px] sm:w-[96px] sm:h-[96px]">
+                  {/* تصویر آواتار مربعی با گوشه‌های گرد — هم‌تراز با بالای نام و پایین بج‌ها */}
+                  <div className="relative shrink-0 w-[104px] h-[104px] sm:w-[108px] sm:h-[108px]">
                     {STUDENT.photo ? (
                       <img
                         src={STUDENT.photo}
@@ -187,8 +187,8 @@ function HomeScreen({ onNavigate }) {
                     />
                   </div>
 
-                  {/* مشخصات: نام هم‌تراز با بالای تصویر و بج‌ها هم‌تراز با پایین تصویر */}
-                  <div className="flex-1 min-w-0 text-right flex flex-col justify-between py-0.5">
+                  {/* مشخصات: بج‌ها هم‌تراز با پایین تصویر */}
+                  <div className="flex-1 min-w-0 text-right flex flex-col justify-between">
                     <div>
                       {displayName ? (
                         <h2 data-no-purify className="text-[17px] font-black text-base-content leading-snug truncate">
@@ -244,9 +244,6 @@ function HomeScreen({ onNavigate }) {
 
                     {/* بج‌های اطلاعاتی — هم‌تراز با لبهٔ پایینی تصویر */}
                     <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                      <span className="text-[10px] font-black px-2 py-0.5 rounded-lg bg-secondary-soft text-secondary">
-                        {toFaDigits(TERM_LABEL)}
-                      </span>
                       {STUDENT.level && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-primary-soft text-primary">
                           {STUDENT.level}
@@ -331,9 +328,6 @@ function HomeScreen({ onNavigate }) {
                   ) : null}
 
                   <div className="mt-3 flex items-center justify-center gap-2 flex-wrap">
-                    <span className="text-[10.5px] font-black px-2.5 py-1 rounded-xl bg-secondary-soft text-secondary">
-                      {toFaDigits(TERM_LABEL)}
-                    </span>
                     {STUDENT.level && (
                       <span className="text-[10.5px] font-bold px-2.5 py-1 rounded-xl bg-primary-soft text-primary">
                         {STUDENT.level}

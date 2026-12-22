@@ -430,6 +430,20 @@ export async function applyBundleToStorage(bundle) {
     }
   }
 
+  // اگر بکاپ بازیابی‌شده متعلق به بهستان/گلستان است (نه پروفایل آزاد)،
+  // نشست آفلاین/آزاد قدیمی دستگاه مقصد نباید آن را به‌عنوان پروفایل آزاد بشناسد
+  try {
+    if (data.sarvestan_live_profile && data.sarvestan_live_profile.isManualProfile !== true) {
+      const rawSess = localStorage.getItem('sarvestan_mobile_session');
+      if (rawSess) {
+        const parsedSess = JSON.parse(rawSess);
+        if (parsedSess?.authMode === 'manual' && !(parsedSess?.sid && parsedSess?.ticket)) {
+          localStorage.removeItem('sarvestan_mobile_session');
+        }
+      }
+    }
+  } catch {}
+
   // Also sync to chrome.storage if running in extension
   if (typeof chrome !== 'undefined' && chrome.storage?.local) {
     try {

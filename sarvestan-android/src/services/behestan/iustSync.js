@@ -318,7 +318,8 @@ export async function runIustSync() {
       clearSession();
       markSyncStatus('no-session', {
         lastResults: results,
-        error: 'نشست گلستان علم و صنعت منقضی شده است. لطفاً مجدداً وارد شوید.',
+        error: `نشست گلستان علم و صنعت منقضی شده است. لطفاً مجدداً وارد شوید.
+${results.errors.slice(0, 3).map((e) => String(e).slice(0, 230)).join('\n')}`,
       });
       return { ok: false, reason: 'session-expired', results };
     }

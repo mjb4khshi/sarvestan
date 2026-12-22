@@ -1,10 +1,31 @@
+import React, { Component, Suspense, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
+import { getAnimationLevel } from '../services/animationSettings';
+import { supportsLiquidGlass } from './LiquidGlassSurface';
+
+const LazyGlisseSwitch = React.lazy(() =>
+  import('./GlisseControls').then((m) => ({ default: m.GlisseSwitch })),
+);
+
+class SwitchErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { failed: false };
+  }
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch() {}
+  render() {
+    if (this.state.failed) return this.props.fallback;
+    return this.props.children;
+  }
+}
 
 /**
  * کامپوننت اختصاصی سوییچ سروستان (SarvSwitch)
- * - رفع کامل پرش و انحراف دایره لغزان به کمک انیمیشن خالص translateX محور افقی
- * - سخت‌افزار شتاب‌یافته (GPU Hardware Accelerated با translateZ)
- * - سازگار با تغییرات ارتفاع، ورود نوتیفیکیشن‌ها و انیمیشن‌های بیرون از سوییچ بدون تداخل FLIP
+ * - در حالت‌های انیمیشن خاموش/متعادل: ظاهر کلاسیک و سخت‌افزار-شتاب‌یافتهٔ سروستان حفظ می‌شود
+ * - در حالت انیمیشن کامل (animLevel === 2): از Switch واقعی Glisse (iOS 26 Liquid Glass) استفاده می‌کند
  */
 export default function SarvSwitch({
   checked,
@@ -15,6 +36,14 @@ export default function SarvSwitch({
   className = '',
   'aria-label': ariaLabel,
 }) {
+  const [animLevel, setAnimLevel] = useState(getAnimationLevel);
+
+  useEffect(() => {
+    const onAnim = (e) => setAnimLevel(e?.detail?.level ?? getAnimationLevel());
+    window.addEventListener('sarvestanAnimationLevelChanged', onAnim);
+    return () => window.removeEventListener('sarvestanAnimationLevelChanged', onAnim);
+  }, []);
+
   const isSm = size === 'sm';
   // ابعاد پیل بر حسب پیکسل
   // md: عرض 48px, ارتفاع 26px, دایره 20px, پدینگ 3px -> جابجایی دایره: 22px
@@ -34,7 +63,7 @@ export default function SarvSwitch({
 
   const bgClass = bgVariants[variant] || bgVariants.primary;
 
-  return (
+  const classicSwitch = (
     <button
       type="button"
       role="switch"
@@ -74,5 +103,25 @@ export default function SarvSwitch({
         }}
       />
     </button>
+  );
+
+  if (animLevel !== 2 || !supportsLiquidGlass()) {
+    return classicSwitch;
+  }
+
+  return (
+    <SwitchErrorBoundary fallback={classicSwitch}>
+      <Suspense fallback={classicSwitch}>
+        <LazyGlisseSwitch
+          checked={checked}
+          onChange={onChange}
+          disabled={disabled}
+          size={size}
+          variant={variant}
+          className={className}
+          aria-label={ariaLabel}
+        />
+      </Suspense>
+    </SwitchErrorBoundary>
   );
 }
