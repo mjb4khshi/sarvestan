@@ -5,6 +5,11 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      only_macos:
+        description: 'Build only macOS Universal (skip Windows & Linux)'
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -17,12 +22,13 @@ jobs:
         include:
           - platform: windows-latest
             args: '--bundles nsis'
-          - platform: macos-latest
+          - platform: macos-15-intel
             args: '--target universal-apple-darwin --bundles dmg,app'
           - platform: ubuntu-22.04
             args: '--bundles appimage,deb'
 
     runs-on: ${{ matrix.platform }}
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.only_macos == true && matrix.platform != 'macos-15-intel') }}
 
     steps:
       - uses: actions/checkout@v4
@@ -37,7 +43,7 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.platform == 'macos-15-intel' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
