@@ -281,7 +281,7 @@ export default function LandingPage() {
           {/* دکمه‌های هدر فقط در سایز تبلت و دسکتاپ (مخفی در موبایل) */}
           <div className="hidden sm:flex items-center gap-2.5">
             <a
-              href="https://t.me/s4rvest4n"
+              href="https://t.me/appsarvestan"
               target="_blank"
               rel="noreferrer"
               className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-[#229ED9]/15 text-slate-600 hover:text-[#229ED9] grid place-items-center transition-all"
@@ -389,7 +389,7 @@ export default function LandingPage() {
               </span>
             </button>
             <a
-              href="https://t.me/s4rvest4n"
+              href="https://t.me/appsarvestan"
               target="_blank"
               rel="noreferrer"
               className="w-full sm:w-auto px-4 py-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-slate-700 text-sm font-bold flex items-center justify-center gap-1.5 transition-all active:scale-95"
@@ -1038,7 +1038,7 @@ export default function LandingPage() {
             </a>
             <span className="opacity-30">•</span>
             <a
-              href="https://t.me/s4rvest4n"
+              href="https://t.me/appsarvestan"
               target="_blank"
               rel="noreferrer"
               className="hover:text-slate-900 transition-colors"
